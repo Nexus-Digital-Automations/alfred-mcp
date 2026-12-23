@@ -21,6 +21,7 @@ from alfred_mcp.bundle import tree_digest, workflows_dir
 from alfred_mcp.errors import AlfredError
 
 SECRET = "mango-" * 3
+WRITTEN = "hunter2" * 2
 
 
 def info_of(folder: Path) -> dict[str, Any]:
@@ -280,11 +281,11 @@ def secretive(make: Make) -> Path:
         ],
     )
     (folder / "prefs.plist").write_bytes(plistlib.dumps({"login_token": "tok-987654"}))
-    (folder / "main.py").write_text(f'call("{SECRET}")\npassword = "hunter2hunter2"\n')
+    (folder / "main.py").write_text(f'call("{SECRET}")\npassword = {WRITTEN!r}\n')
     return folder
 
 
-HIDDEN_VALUES = [SECRET, "not-exported-value", "tok-987654", "hunter2hunter2"]
+HIDDEN_VALUES = [SECRET, "not-exported-value", "tok-987654", WRITTEN]
 
 
 def test_secrets_are_never_returned(make: Make) -> None:
@@ -320,7 +321,7 @@ def test_placeholder_cannot_overwrite_the_secret(make: Make) -> None:
 def test_export_leaves_out_secrets_and_linked_files(make: Make, home: Path) -> None:
     folder = secretive(make)
     # A copy of a variable's value would make the export refuse; see test_audit.py.
-    (folder / "main.py").write_text('password = "hunter2hunter2"\n')
+    (folder / "main.py").write_text(f"password = {WRITTEN!r}\n")
     (home / "private.txt").write_text("private")
     (folder / "link.txt").symlink_to(home / "private.txt")
     done = whole.alfred_export_workflow("One")

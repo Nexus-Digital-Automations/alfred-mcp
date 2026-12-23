@@ -40,6 +40,10 @@ ENV/
 # Environment & Local secrets
 .env
 .env.local
+*.key
+*.pem
+*.p12
+*credentials*
 
 # Personal Alfred content must never be committed
 *.alfredworkflow

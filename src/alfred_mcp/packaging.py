@@ -27,7 +27,7 @@ from .bundle import (
     workflows_dir,
 )
 from .errors import AlfredError
-from .exposure import exposed_place
+from .exposure import MAX_TEXT, exposed_place
 from .languages import LANGUAGE_NAMES
 from .nodes import SCRIPT_TYPES, renew_uids, short_type, strip_hotkeys
 from .redact import HIDDEN, Redactor, shorten
@@ -170,6 +170,22 @@ def _leaks(workflow: Workflow, info: Plist, files: list[Path]) -> list[str]:
     return found
 
 
+def _binary_copy(workflow: Workflow, files: list[Path]) -> str | None:
+    """A file that is too large or not text, and holds a private value."""
+    values = Redactor(workflow).values
+    wanted = [v.encode(e) for v in values for e in ("utf-8", "utf-16-le", "utf-16-be")]
+    for path in files if wanted else []:
+        content = path.read_bytes()
+        try:
+            if len(content) <= MAX_TEXT and content.decode():
+                continue
+        except UnicodeDecodeError:
+            pass
+        if any(value in content for value in wanted):
+            return path.relative_to(workflow.path).as_posix()
+    return None
+
+
 def export(identifier: str, output_dir: str | None) -> dict[str, Any]:
     """Write a .alfredworkflow file without settings, secrets or linked files."""
     workflow = resolve(identifier)
@@ -193,7 +209,9 @@ def export(identifier: str, output_dir: str | None) -> dict[str, Any]:
     env_files = [p for p in everything if p.name.casefold().startswith(".env")]
     files = [p for p in everything if not p.is_symlink() and p not in env_files]
     left_out = {p.relative_to(workflow.path).as_posix(): "" for p in env_files}
-    place = exposed_place(workflow, Workflow(workflow.path, info, {}), left_out)
+    place = exposed_place(
+        workflow, Workflow(workflow.path, info, {}), left_out
+    ) or _binary_copy(workflow, files)
     if place:
         # The value would no longer be known as a secret once this is imported.
         raise AlfredError(
@@ -282,7 +300,9 @@ def inspect(file_path: str) -> dict[str, Any]:
     """
     archive, entries, info = _open(file_path)
     archive.close()
-    info = _hide(info, _installed_secrets())
+    secrets = _installed_secrets()
+    sources: set[str] = set()
+    info = _hide(info, secrets, sources)
     workflow = Workflow(Path("/nonexistent"), info, {})
     settings = {k: v for k, v in info.items() if k not in ("objects", "uidata")}
     return {
@@ -290,28 +310,32 @@ def inspect(file_path: str) -> dict[str, Any]:
         "nodes": [_reviewed(node) for node in workflow.objects],
         "files": [f"{e.filename} ({e.file_size} bytes)" for e in entries][:300],
         "file_count": len(entries),
+        "hidden_because_secret_in": sorted(sources),
     }
 
 
-def _installed_secrets() -> list[str]:
-    """What is hidden in the installed workflows, longest first."""
-    known: set[str] = set()
+def _installed_secrets() -> dict[str, str]:
+    """What is hidden in the installed workflows, longest first, and in which one."""
+    known: dict[str, str] = {}
     for workflow in load_all()[0]:
         redactor = Redactor(workflow)
         redactor.learn({**workflow.info, "prefs": workflow.prefs})
-        known.update(redactor.values)
-    return sorted(known, key=len, reverse=True)
+        known |= dict.fromkeys(redactor.values, redactor.text(workflow.name))
+    return dict(sorted(known.items(), key=lambda pair: len(pair[0]), reverse=True))
 
 
-def _hide(value: Any, secrets: list[str]) -> Any:
+def _hide(value: Any, secrets: dict[str, str], sources: set[str]) -> Any:
+    """Hide the secrets, and note which workflows they came from."""
     if isinstance(value, str):
-        for secret in secrets:
-            value = value.replace(secret, HIDDEN)
+        for secret, source in secrets.items():
+            if secret in value:
+                value = value.replace(secret, HIDDEN)
+                sources.add(source)
         return value
     if isinstance(value, dict):
-        return {key: _hide(item, secrets) for key, item in value.items()}
+        return {key: _hide(item, secrets, sources) for key, item in value.items()}
     if isinstance(value, list):
-        return [_hide(item, secrets) for item in value]
+        return [_hide(item, secrets, sources) for item in value]
     return value
 
 
@@ -347,7 +371,9 @@ def import_file(
             "note": "Not imported. This is code that will run on this Mac: review "
             "it, then call again with confirm=true. The contents of the files in "
             "the archive are not shown here, long text is marked where it is cut, and "
-            f"{HIDDEN} stands for a value that is secret in an installed workflow.",
+            f"{HIDDEN} stands for a value that is secret in an installed workflow, "
+            "named in hidden_because_secret_in. If you do not trust that workflow, "
+            "treat the hidden text as code nobody has reviewed.",
         }
     archive, entries, info = _open(file_path)
     with archive, locked():

@@ -154,7 +154,7 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
 | Medium | The import review cut scripts without saying so and left out other nodes | Every node is shown and cuts are marked |
 | Medium | An archive could mark its own code as secret, so the review hid it | The archive has no say in what is hidden, and its variables and connections are shown |
 | High | Exporting a workflow and inspecting the file showed secrets in its scripts | Values that are secret in an installed workflow are hidden in the review |
-| Medium | Export blanked a secret variable but kept copies of its value, which an import then showed | Such exports are refused |
+| Medium | Export blanked a secret variable but kept copies of its value, which an import then showed | Such exports are refused; large and binary files are checked too |
 | Medium | The check for exposed secrets missed partly exposed ones and ones with Windows line endings, and a file name could switch part of it off | Every character is compared, line endings are kept, and settings are kept apart from files |
 | Medium | Editing beside a secret, or changing its variable, could expose a copy of it | Such edits are refused |
 | Medium | A name could match another workflow's bundle ID | Refused as ambiguous |
@@ -182,6 +182,8 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
 - **An exported file still contains secrets written directly into scripts.** The export lists
   where. Once the original workflow is changed or deleted, inspecting or importing the file
   can show them.
+- **An installed workflow can hide text in the review of another archive**, by marking that
+  text as its own secret. The review names the workflow responsible.
 - **The import review does not show the contents of extra files** in the archive, only
   their names.
 - **A crash in the middle of a restore** can leave a hidden `.alfred-mcp-…` folder among the
