@@ -121,8 +121,11 @@ def delete(identifier: str, confirm: bool) -> dict[str, Any]:
 # --- export ------------------------------------------------------------------
 
 
-def _exportable(workflow: Workflow) -> tuple[Plist, list[str], list[str]]:
-    """The property list without private values, and which ones were blanked."""
+def _exportable(workflow: Workflow) -> tuple[Plist, list[str], list[str], set[str]]:
+    """The property list without private values, and which ones were blanked.
+
+    The last item holds the secrets found by their shape in blanked defaults.
+    """
     info = copy.deepcopy(workflow.info)
     redactor = Redactor(workflow)
     blanked = []
@@ -131,17 +134,20 @@ def _exportable(workflow: Workflow) -> tuple[Plist, list[str], list[str]]:
             info["variables"][name] = ""
             blanked.append(name)
     defaults = []
+    shaped: set[str] = set()
     for item in info.get("userconfigurationconfig", []):
         name = str(item.get("variable", ""))
         default = item.get("config", {}).get("default")
         # Being marked "Don't Export" protects the user's value, not this default.
         # The choices of a menu are part of the workflow, so its default is no secret.
         named = secret_name(name) and item.get("type") != "popupbutton"
-        shaped = isinstance(default, str) and Redactor().text(default) == HIDDEN
-        if shaped or (named and redactor.named(name, default) == HIDDEN):
+        shape = Redactor()
+        shape.learn(default)
+        shaped |= set(shape.values)
+        if shape.values or (named and redactor.named(name, default) == HIDDEN):
             item["config"]["default"] = ""
             defaults.append(name)
-    return info, sorted(blanked), sorted(defaults)
+    return info, sorted(blanked), sorted(defaults), shaped
 
 
 def _leaks(workflow: Workflow, info: Plist, files: list[Path]) -> list[str]:
@@ -180,9 +186,9 @@ def _is_text(content: bytes) -> bool:
     return len(content) <= MAX_TEXT
 
 
-def _binary_copy(workflow: Workflow, files: list[Path]) -> str | None:
+def _binary_copy(workflow: Workflow, files: list[Path], shaped: set[str]) -> str | None:
     """A file with a private value that the check of ordinary text cannot see."""
-    values = Redactor(workflow).values
+    values = shaped.union(Redactor(workflow).values)
     plain = [v.encode() for v in values]
     wide = [v.encode(e) for v in values for e in ("utf-16-le", "utf-16-be")]
     for path in files if values else []:
@@ -206,7 +212,7 @@ def export(identifier: str, output_dir: str | None) -> dict[str, Any]:
         raise AlfredError("Exports cannot go inside Alfred's own preferences.")
     stem = re.sub(r"[^\w. -]+", "_", workflow.name).strip(" .") or "workflow"
     target = folder / f"{stem}.alfredworkflow"
-    info, blanked, defaults = _exportable(workflow)
+    info, blanked, defaults, shaped = _exportable(workflow)
     everything = [
         p
         for p in list_files(workflow.path)
@@ -218,7 +224,7 @@ def export(identifier: str, output_dir: str | None) -> dict[str, Any]:
     left_out = {p.relative_to(workflow.path).as_posix(): "" for p in env_files}
     place = exposed_place(
         workflow, Workflow(workflow.path, info, {}), left_out
-    ) or _binary_copy(workflow, files)
+    ) or _binary_copy(workflow, files, shaped)
     if place:
         # The value would no longer be known as a secret once this is imported.
         raise AlfredError(

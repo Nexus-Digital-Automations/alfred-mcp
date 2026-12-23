@@ -308,6 +308,33 @@ def test_export_keeps_the_default_choice_of_a_menu(make: Make) -> None:
         info = plistlib.loads(made.read("info.plist"))
     assert info["userconfigurationconfig"] == [field]
     assert done["config_defaults_blanked"] == []
+    # In case the choices are real keys, the result still points at them.
+    place = "default of configuration field 'auth_mode'"
+    assert done["check_for_secrets_before_sharing"] == [place]
+
+
+@pytest.mark.parametrize(
+    "default", [f"sk-{FAKE}\n", f"https://me:{FAKE}@example.com", f"Bearer {FAKE}"]
+)
+def test_export_blanks_defaults_that_contain_a_secret(make: Make, default: str) -> None:
+    field = {"type": "textarea", "variable": "account", "config": {"default": default}}
+    make(1, "One", userconfigurationconfig=[field])
+    done = whole.alfred_export_workflow("One")
+    with zipfile.ZipFile(done["file_path"]) as made:
+        assert FAKE.encode() not in made.read("info.plist")
+    assert done["config_defaults_blanked"] == ["account"]
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le"])
+def test_export_finds_binary_copies_of_a_blanked_default(
+    make: Make, encoding: str
+) -> None:
+    key = "sk-" + FAKE
+    field = {"type": "textfield", "variable": "account", "config": {"default": key}}
+    folder = make(1, "One", userconfigurationconfig=[field])
+    (folder / "data.bin").write_bytes(b"\xff\xfe" + key.encode(encoding))
+    with pytest.raises(ToolError, match="holds a copy of a private value"):
+        whole.alfred_export_workflow("One")
 
 
 def test_corrupt_archive_is_refused_clearly(tmp_path: Path) -> None:
