@@ -319,6 +319,8 @@ def test_placeholder_cannot_overwrite_the_secret(make: Make) -> None:
 
 def test_export_leaves_out_secrets_and_linked_files(make: Make, home: Path) -> None:
     folder = secretive(make)
+    # A copy of a variable's value would make the export refuse; see test_audit.py.
+    (folder / "main.py").write_text('password = "hunter2hunter2"\n')
     (home / "private.txt").write_text("private")
     (folder / "link.txt").symlink_to(home / "private.txt")
     done = whole.alfred_export_workflow("One")

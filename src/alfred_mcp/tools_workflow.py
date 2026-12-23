@@ -159,7 +159,8 @@ def alfred_export_workflow(
 ) -> dict[str, Any]:
     """Save a workflow as an .alfredworkflow file. Never replaces a file.
 
-    The user's settings are left out and secret variables are blanked. Check
+    The user's settings are left out and secret variables are blanked. Refused if a
+    script or file holds a readable copy of one. Check
     check_for_secrets_before_sharing in the result before giving the file to anyone.
 
     Args:

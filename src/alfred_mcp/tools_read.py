@@ -202,7 +202,10 @@ def alfred_validate_workflow(identifier: str | None = None) -> dict[str, Any]:
 
 @tool(READ)
 def alfred_inspect_archive(file_path: str) -> dict[str, Any]:
-    """Show what is in an .alfredworkflow file without importing it."""
+    """Show what is in an .alfredworkflow file without importing it.
+
+    Values that are secret in an installed workflow are hidden; nothing else is.
+    """
     return packaging.inspect(file_path)
 
 

@@ -27,9 +27,10 @@ from .bundle import (
     workflows_dir,
 )
 from .errors import AlfredError
+from .exposure import exposed_place
 from .languages import LANGUAGE_NAMES
 from .nodes import SCRIPT_TYPES, renew_uids, short_type, strip_hotkeys
-from .redact import Redactor, shorten
+from .redact import HIDDEN, Redactor, shorten
 from .store import dump, install, locked, prune, snapshot, staging
 from .validate import clashes, problems
 
@@ -191,6 +192,14 @@ def export(identifier: str, output_dir: str | None) -> dict[str, Any]:
     ]
     env_files = [p for p in everything if p.name.casefold().startswith(".env")]
     files = [p for p in everything if not p.is_symlink() and p not in env_files]
+    left_out = {p.relative_to(workflow.path).as_posix(): "" for p in env_files}
+    place = exposed_place(workflow, Workflow(workflow.path, info, {}), left_out)
+    if place:
+        # The value would no longer be known as a secret once this is imported.
+        raise AlfredError(
+            f"Not exported: {place} holds a copy of a private value. Use the "
+            "variable there instead, or export the workflow in Alfred."
+        )
     try:
         # "x" refuses to replace an existing file.
         with zipfile.ZipFile(target, "x", zipfile.ZIP_DEFLATED) as archive:
@@ -267,11 +276,13 @@ def _content(archive: zipfile.ZipFile, name: str) -> bytes:
 def inspect(file_path: str) -> dict[str, Any]:
     """Describe an archive without unpacking it to disk.
 
-    Nothing is hidden: the archive says itself which values are secret, so hiding them
-    would let it hide its own code from this review.
+    Only values that are secret in an installed workflow are hidden. The archive has no
+    say in it, and neither has the shape of a text, because either would let it hide
+    its own code from this review.
     """
     archive, entries, info = _open(file_path)
     archive.close()
+    info = _hide(info, _installed_secrets())
     workflow = Workflow(Path("/nonexistent"), info, {})
     settings = {k: v for k, v in info.items() if k not in ("objects", "uidata")}
     return {
@@ -280,6 +291,28 @@ def inspect(file_path: str) -> dict[str, Any]:
         "files": [f"{e.filename} ({e.file_size} bytes)" for e in entries][:300],
         "file_count": len(entries),
     }
+
+
+def _installed_secrets() -> list[str]:
+    """What is hidden in the installed workflows, longest first."""
+    known: set[str] = set()
+    for workflow in load_all()[0]:
+        redactor = Redactor(workflow)
+        redactor.learn({**workflow.info, "prefs": workflow.prefs})
+        known.update(redactor.values)
+    return sorted(known, key=len, reverse=True)
+
+
+def _hide(value: Any, secrets: list[str]) -> Any:
+    if isinstance(value, str):
+        for secret in secrets:
+            value = value.replace(secret, HIDDEN)
+        return value
+    if isinstance(value, dict):
+        return {key: _hide(item, secrets) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_hide(item, secrets) for item in value]
+    return value
 
 
 def _plain(value: Any, limit: int) -> Any:
@@ -313,7 +346,8 @@ def import_file(
             "applied": False,
             "note": "Not imported. This is code that will run on this Mac: review "
             "it, then call again with confirm=true. The contents of the files in "
-            "the archive are not shown here, and long text is marked where it is cut.",
+            "the archive are not shown here, long text is marked where it is cut, and "
+            f"{HIDDEN} stands for a value that is secret in an installed workflow.",
         }
     archive, entries, info = _open(file_path)
     with archive, locked():

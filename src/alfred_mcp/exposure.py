@@ -1,19 +1,77 @@
 """Stop an edit from making a hidden secret visible."""
 
-from collections.abc import Iterator
-from typing import Any
+from typing import Any, NamedTuple
 
 from .bundle import RESERVED_FILES, Workflow, list_files
 from .errors import AlfredError
 from .redact import Redactor
 
 MAX_TEXT = 2_000_000
+MASK = "\0"
+# No file can have an empty name, so this cannot be mistaken for one.
+SETTINGS = ""
+
+
+class _View(NamedTuple):
+    """A text, and a copy of the same length with every hidden character masked."""
+
+    raw: str
+    masked: str
+
+    def visible(self, value: str) -> set[int]:
+        """Which characters of the value can be read, wherever it occurs."""
+        found: set[int] = set()
+        start = self.raw.find(value)
+        while start >= 0:
+            part = self.masked[start : start + len(value)]
+            if part.strip(MASK):
+                found |= {i for i, char in enumerate(part) if char != MASK}
+            start = self.raw.find(value, start + len(value))
+        return found
+
+
+def _join(views: list[_View]) -> _View:
+    # One long text is much faster to search than thousands of short ones.
+    return _View(MASK.join(v.raw for v in views), MASK.join(v.masked for v in views))
+
+
+class _Recorder(Redactor):
+    """Keeps every text that would be shown, instead of returning it redacted."""
+
+    def __init__(self, workflow: Workflow) -> None:
+        super().__init__(workflow)
+        self.views: list[_View] = []
+
+    def text(self, text: str) -> str:
+        self.views.append(self.view(text))
+        return text
+
+    def view(self, text: str) -> _View:
+        out, position = [], 0
+        for start, end, _ in self._spans(text):
+            if end > position:
+                start = max(start, position)
+                out += [text[position:start], MASK * (end - start)]
+                position = end
+        return _View(text, "".join([*out, text[position:]]))
 
 
 def refuse_exposure(
     before: Workflow, after: Workflow, new_files: dict[str, str] | None = None
 ) -> None:
-    """Fail if a value that is hidden now could be read after the edit.
+    """Fail if a value that is hidden now could be read after the edit."""
+    place = exposed_place(before, after, new_files)
+    if place:
+        raise AlfredError(
+            f"Not changed: a hidden value would become readable in {place}. "
+            "Make this change in Alfred or a text editor instead."
+        )
+
+
+def exposed_place(
+    before: Workflow, after: Workflow, new_files: dict[str, str] | None = None
+) -> str | None:
+    """Where a value that is hidden now could be read, even partly, afterwards.
 
     That happens when the text beside it changes, or when a secret variable changes
     while a copy of its old value stays behind in a script or file.
@@ -21,9 +79,8 @@ def refuse_exposure(
     files = _texts(before)
     known = Redactor(before)
     known.learn(_everything(before), files)
-    # One long text is much faster to search than thousands of short ones.
     old = _shown(before, files)
-    shown_before = "\0".join(old.values())
+    everything_before = _join(list(old.values()))
     changed = new_files or {}
     if _same_rules(before, after):
         # Unchanged files look the same as before, so only scan the rest.
@@ -31,14 +88,11 @@ def refuse_exposure(
     else:
         shown_after = _shown(after, files | changed)
     for value in known.values:
-        if value in shown_before:
-            continue
-        for place, text in shown_after.items():
-            if value in text:
-                raise AlfredError(
-                    f"Not changed: a hidden value would become readable in {place}. "
-                    "Make this change in Alfred or a text editor instead."
-                )
+        readable = everything_before.visible(value)
+        for place, view in shown_after.items():
+            if view.visible(value) - readable:
+                return place or "the workflow's settings"
+    return None
 
 
 def _same_rules(before: Workflow, after: Workflow) -> bool:
@@ -58,26 +112,15 @@ def _texts(workflow: Workflow) -> dict[str, str]:
             continue
         try:
             if path.stat().st_size <= MAX_TEXT:
-                found[name] = path.read_text(encoding="utf-8")
+                found[name] = path.read_bytes().decode()
         except (OSError, UnicodeDecodeError):
             continue
     return found
 
 
-def _shown(workflow: Workflow, files: dict[str, str]) -> dict[str, str]:
-    """All text the server would show for this version, and where it is."""
-    redactor = Redactor(workflow)
-    settings = redactor.tree(_everything(workflow))
-    shown = {"the workflow's settings": "\0".join(_strings(settings))}
-    return shown | {name: redactor.text(text) for name, text in files.items()}
-
-
-def _strings(value: Any) -> Iterator[str]:
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _strings(item)
+def _shown(workflow: Workflow, files: dict[str, str]) -> dict[str, _View]:
+    """All text the server would show for this version, by file name."""
+    recorder = _Recorder(workflow)
+    recorder.tree(_everything(workflow))
+    shown = {SETTINGS: _join(recorder.views)}
+    return shown | {name: recorder.view(text) for name, text in files.items()}

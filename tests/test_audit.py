@@ -161,6 +161,86 @@ def test_upper_case_settings_file_is_neither_imported_nor_exported(
         assert made.namelist() == ["info.plist"]
 
 
+def test_inspecting_an_export_does_not_reveal_secrets(make: Make) -> None:
+    code = f'api_token = "{LITERAL}"\n' + "echo ok\n" * 3_000
+    make(
+        1,
+        "One",
+        objects=[node("RUN", "action.script", script=code, type=5)],
+        readme=f"use {LITERAL}",
+    )
+    file = whole.alfred_export_workflow("One")["file_path"]
+    for shown in (
+        read.alfred_inspect_archive(file),
+        whole.alfred_import_workflow(file),
+    ):
+        text = json.dumps(shown)
+        assert LITERAL not in text
+        assert "echo ok" in text
+
+
+@pytest.mark.parametrize("place", ["script", "file"])
+def test_export_refuses_a_copy_of_a_blanked_variable(
+    make: Make, home: Path, place: str
+) -> None:
+    script = f"login {LITERAL}" if place == "script" else "echo"
+    folder = make(
+        1,
+        "One",
+        variables={"api_token": LITERAL},
+        objects=[node("RUN", "action.script", script=script, type=5)],
+    )
+    (folder / ".env").write_text(f"login {LITERAL}")
+    if place == "file":
+        (folder / "main.sh").write_text(f"login {LITERAL}")
+    with pytest.raises(ToolError, match="Not exported") as refused:
+        whole.alfred_export_workflow("One")
+    assert LITERAL not in str(refused.value)
+    assert not list((home / "Downloads").iterdir())
+
+
+def test_export_ignores_secrets_in_files_it_leaves_out(make: Make) -> None:
+    folder = make(1, "One", variables={"api_token": LITERAL})
+    (folder / ".env").write_text(f"login {LITERAL}")
+    assert whole.alfred_export_workflow("One")["env_files_left_out"] == [".env"]
+
+
+def test_file_name_cannot_hide_the_settings_from_the_check(make: Make) -> None:
+    script = node("RUN", "action.script", script=f"login {LITERAL}", type=5)
+    folder = make(1, "One", variables={"api_token": LITERAL}, objects=[script])
+    (folder / "the workflow's settings").write_text("harmless")
+    with pytest.raises(ToolError, match="would become readable"):
+        edit.alfred_set_variable("One", "api_token", "brand-new-value")
+
+
+def test_edit_cannot_reveal_part_of_a_secret(make: Make) -> None:
+    value = "first-half second-half-123"
+    script = node("RUN", "action.script", script=f"login {value}", type=5)
+    make(1, "One", variables={"api_token": value}, objects=[script])
+    with pytest.raises(ToolError, match="would become readable"):
+        edit.alfred_set_variable("One", "api_token", "first-half")
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_key_block_stays_hidden_after_an_edit(make: Make, newline: str) -> None:
+    # Assembled here so that secret scanners do not mistake it for a real key.
+    begin, end = (f"-----{word} PRIVATE KEY-----" for word in ("BEGIN", "END"))
+    key = newline.join([begin, "FAKEKEYBODY", end])
+    folder = make(1, "One")
+    path = folder / "key.txt"
+    path.write_bytes(f"start{newline}{key}".encode())
+    before = path.read_bytes()
+    # The dashes of the new END line also start the old BEGIN line.
+    for new in (f"{begin}\n-----END PRIVATE KEY", f"{begin}\n{end}"):
+        try:
+            edit.alfred_edit_file("One", "key.txt", new, old_text=f"start{newline}")
+        except ToolError:
+            assert path.read_bytes() == before
+        shown = read.alfred_read_file("One", "key.txt")["content"]
+        assert "FAKEKEYBODY" not in shown
+        path.write_bytes(before)
+
+
 def test_connection_and_field_texts_are_redacted(make: Make) -> None:
     link = {"destinationuid": "RUN", "modifiers": 1 << 20, "modifiersubtext": LITERAL}
     field = {"type": "textfield", "variable": "a", "label": LITERAL, "config": {}}
