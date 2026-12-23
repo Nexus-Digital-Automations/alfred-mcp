@@ -5,6 +5,7 @@ import plistlib
 import re
 import shutil
 import zipfile
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -186,14 +187,38 @@ def _is_text(content: bytes) -> bool:
     return len(content) <= MAX_TEXT
 
 
-def _binary_copy(workflow: Workflow, files: list[Path], shaped: set[str]) -> str | None:
-    """A file with a private value that the check of ordinary text cannot see."""
+def _strings(value: Any) -> Iterator[str]:
+    """Every text in nested plist content, including the keys."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, bytes):
+        yield value.decode("latin-1")
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _strings(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield str(key)
+            yield from _strings(item)
+
+
+def _copy_left(
+    workflow: Workflow, info: Plist, files: list[Path], shaped: set[str]
+) -> str | None:
+    """Where a private value is left that the check of ordinary text cannot see.
+
+    That check knows the values of secret variables, but not the secrets found by
+    their shape in a default. Those must be gone from the settings and every file.
+    """
+    if any(value in text for text in _strings(info) for value in shaped):
+        return "the workflow's settings"
+    everywhere = [value.encode() for value in shaped]
     values = shaped.union(Redactor(workflow).values)
     plain = [v.encode() for v in values]
     wide = [v.encode(e) for v in values for e in ("utf-16-le", "utf-16-be")]
     for path in files if values else []:
         content = path.read_bytes()
-        wanted = wide if _is_text(content) else plain + wide
+        wanted = wide + (everywhere if _is_text(content) else plain)
         if any(value in content for value in wanted):
             return path.relative_to(workflow.path).as_posix()
     return None
@@ -224,7 +249,7 @@ def export(identifier: str, output_dir: str | None) -> dict[str, Any]:
     left_out = {p.relative_to(workflow.path).as_posix(): "" for p in env_files}
     place = exposed_place(
         workflow, Workflow(workflow.path, info, {}), left_out
-    ) or _binary_copy(workflow, files, shaped)
+    ) or _copy_left(workflow, info, files, shaped)
     if place:
         # The value would no longer be known as a secret once this is imported.
         raise AlfredError(

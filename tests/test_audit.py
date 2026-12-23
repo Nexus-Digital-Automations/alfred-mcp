@@ -337,6 +337,32 @@ def test_export_finds_binary_copies_of_a_blanked_default(
         whole.alfred_export_workflow("One")
 
 
+@pytest.mark.parametrize("place", ["script", "file", "readme", "menu"])
+def test_export_finds_text_copies_of_a_blanked_default(make: Make, place: str) -> None:
+    # On its own the value has no telling shape, so only its copy in the default does.
+    config: dict[str, Any] = {"default": f"Bearer {FAKE}"}
+    field = {"type": "textfield", "variable": "account", "config": config}
+    info: dict[str, Any] = {"userconfigurationconfig": [field]}
+    if place == "script":
+        info["objects"] = [
+            {
+                "uid": "A",
+                "type": "alfred.workflow.action.script",
+                "config": {"script": f"login {FAKE}", "type": 0},
+            }
+        ]
+    elif place == "readme":
+        info["readme"] = f"Use {FAKE}"
+    elif place == "menu":
+        field["type"] = "popupbutton"
+        config["pairs"] = [["Mine", f"Bearer {FAKE}"]]
+    folder = make(1, "One", **info)
+    if place == "file":
+        (folder / "main.sh").write_text(f"login {FAKE}")
+    with pytest.raises(ToolError, match="holds a copy of a private value"):
+        whole.alfred_export_workflow("One")
+
+
 def test_corrupt_archive_is_refused_clearly(tmp_path: Path) -> None:
     path = tmp_path / "a.alfredworkflow"
     archive(path, {})
