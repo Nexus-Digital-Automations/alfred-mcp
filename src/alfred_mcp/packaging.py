@@ -187,12 +187,10 @@ def _is_text(content: bytes) -> bool:
     return len(content) <= MAX_TEXT
 
 
-def _strings(value: Any) -> Iterator[str]:
-    """Every text in nested plist content, including the keys."""
-    if isinstance(value, str):
+def _strings(value: Any) -> Iterator[str | bytes]:
+    """Every text and binary value in nested plist content, including the keys."""
+    if isinstance(value, str | bytes):
         yield value
-    elif isinstance(value, bytes):
-        yield value.decode("latin-1")
     elif isinstance(value, list | tuple):
         for item in value:
             yield from _strings(item)
@@ -210,12 +208,20 @@ def _copy_left(
     That check knows the values of secret variables, but not the secrets found by
     their shape in a default. Those must be gone from the settings and every file.
     """
-    if any(value in text for text in _strings(info) for value in shaped):
-        return "the workflow's settings"
     everywhere = [value.encode() for value in shaped]
     values = shaped.union(Redactor(workflow).values)
     plain = [v.encode() for v in values]
     wide = [v.encode(e) for v in values for e in ("utf-16-le", "utf-16-be")]
+    for item in _strings(info):
+        if isinstance(item, bytes):
+            found = any(value in item for value in plain + wide)
+        else:
+            found = any(value in item for value in shaped)
+        if found:
+            return "the workflow's settings"
+    names = [path.relative_to(workflow.path).as_posix() for path in files]
+    if any(value in name for value in values for name in names):
+        return "a file name"
     for path in files if values else []:
         content = path.read_bytes()
         wanted = wide + (everywhere if _is_text(content) else plain)

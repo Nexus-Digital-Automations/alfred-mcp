@@ -4,6 +4,7 @@ import functools
 import re
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import unquote
 
 from .bundle import Workflow
 from .errors import AlfredError
@@ -25,7 +26,7 @@ _VALUE = re.compile(
     r"|\bAKIA[0-9A-Z]{16}\b|\bAIza[A-Za-z0-9_-]{30,}"
     r"|(?<![\w-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"
     r"|(?<=://)[^/\s:@{}]+:[^/\s@{}]+(?=@)"
-    r"|(?<=[Bb]earer )(?=\S*\d)[\w.~+/=-]{8,}|(?<=[Bb]asic )(?=\S*\d)[\w+/=-]{8,}",
+    r"|(?<=(?i:bearer) )(?=\S*\d)[\w.~+/=-]{8,}|(?<=(?i:basic) )(?=\S*\d)[\w+/=-]{8,}",
     re.DOTALL,
 )
 # The left side of an assignment: name =, "name":, name =>. The lookbehind keeps this
@@ -83,6 +84,10 @@ class Redactor:
         out, position = [], 0
         for start, end, _ in self._spans(text):
             self._seen.add(text[start:end])
+            if text[:start].endswith("://"):
+                # The password of a login in a URL is a secret on its own too.
+                password = text[start:end].partition(":")[2]
+                self._seen |= {password, unquote(password)} - {""}
             if start >= position:
                 out += [text[position:start], HIDDEN]
             position = max(position, end)

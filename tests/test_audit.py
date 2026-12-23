@@ -363,6 +363,36 @@ def test_export_finds_text_copies_of_a_blanked_default(make: Make, place: str) -
         whole.alfred_export_workflow("One")
 
 
+@pytest.mark.parametrize(
+    ("default", "copy"),
+    [
+        (f"https://me:{FAKE}@example.com", FAKE),
+        (f"https://me:{FAKE}%21@example.com", f"{FAKE}!"),
+        (f"BEARER {FAKE}", FAKE),
+    ],
+)
+def test_export_finds_the_bare_secret_of_a_blanked_default(
+    make: Make, default: str, copy: str
+) -> None:
+    field = {"type": "textfield", "variable": "account", "config": {"default": default}}
+    folder = make(1, "One", userconfigurationconfig=[field])
+    (folder / "main.sh").write_text(f"login {copy}")
+    with pytest.raises(ToolError, match=r"main\.sh holds a copy of a private value"):
+        whole.alfred_export_workflow("One")
+
+
+def test_export_finds_secrets_in_file_names_and_binary_settings(make: Make) -> None:
+    variables = {"api_token": LITERAL}
+    folder = make(1, "One", variables=variables)
+    (folder / f"{LITERAL}.txt").write_text("text")
+    with pytest.raises(ToolError, match="a file name holds a copy") as caught:
+        whole.alfred_export_workflow("One")
+    assert LITERAL not in str(caught.value)
+    make(2, "Two", variables=variables, extra=b"\0" + LITERAL.encode("utf-16-le"))
+    with pytest.raises(ToolError, match="settings holds a copy"):
+        whole.alfred_export_workflow("Two")
+
+
 def test_corrupt_archive_is_refused_clearly(tmp_path: Path) -> None:
     path = tmp_path / "a.alfredworkflow"
     archive(path, {})
