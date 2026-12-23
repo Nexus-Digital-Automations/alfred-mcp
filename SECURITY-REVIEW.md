@@ -186,8 +186,11 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
   deleted or unreadable, inspecting or importing the file can show them.
 - **Export only finds exact copies of a blanked value.** It misses one that was changed, such
   as a decoded Basic login, part of a private key, or a copy inside a nested zip file. From
-  a login in a URL it looks for the password, unless that is only letters, but not the user
-  name.
+  a login in a URL it looks for the password, unless that is only letters or shorter than
+  six characters, but not the user name.
+- **The review of an archive hides a URL login of an installed workflow only as a whole.** The
+  password on its own stays readable, because hiding placeholders such as "password" would
+  hide ordinary words.
 - **An installed workflow can hide text in the review of another archive**, by marking that
   text as its own secret. The review gives the ID and name of each workflow responsible.
 - **The import review does not show the contents of extra files** in the archive, only
