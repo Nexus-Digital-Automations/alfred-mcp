@@ -1,13 +1,11 @@
-"""Read, write and copy whole workflows, including .alfredworkflow files."""
+"""Create, copy, delete and export whole workflows."""
 
 import copy
-import os
 import plistlib
 import re
 import shutil
-import stat
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from . import alfred
@@ -15,30 +13,22 @@ from .bundle import (
     RESERVED_FILES,
     Plist,
     Workflow,
-    check_shape,
-    file_in,
     in_cloud_storage,
     is_inside,
     list_files,
     load,
     load_all,
-    parse_plist,
     resolve,
     workflows_dir,
 )
 from .errors import AlfredError
 from .exposure import MAX_TEXT, exposed_place
-from .languages import LANGUAGE_NAMES
-from .nodes import SCRIPT_TYPES, renew_uids, short_type, strip_hotkeys
-from .redact import HIDDEN, Redactor, shorten
+from .nodes import renew_uids, short_type, strip_hotkeys
+from .redact import HIDDEN, Redactor
 from .store import dump, install, locked, prune, snapshot, staging
 from .validate import clashes, problems
 
-MAX_ENTRIES = 10_000
-MAX_BYTES = 300 * 1024 * 1024
 BUNDLE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-MAX_SCRIPT = 20_000
-MAX_SETTING = 4_000
 JUNK = {".DS_Store", "__MACOSX", "__pycache__"}
 
 
@@ -62,10 +52,10 @@ def create(info: Plist, dry_run: bool) -> dict[str, Any]:
     with locked(), staging() as stage:
         (stage / "new").mkdir()
         (stage / "new" / "info.plist").write_bytes(raw)
-        return _install(stage / "new")
+        return install_folder(stage / "new")
 
 
-def _install(prepared: Path) -> dict[str, Any]:
+def install_folder(prepared: Path) -> dict[str, Any]:
     """Check the finished folder first, so a failure means nothing was added."""
     draft = load(prepared)
     found = problems(draft) + clashes(draft, load_all()[0])
@@ -104,7 +94,7 @@ def duplicate(
         with staging() as stage:
             shutil.copytree(source.path, stage / "new", symlinks=True)
             (stage / "new" / "info.plist").write_bytes(dump(info, "info.plist"))
-            return _install(stage / "new") | {"hotkeys_cleared": cleared}
+            return install_folder(stage / "new") | {"hotkeys_cleared": cleared}
 
 
 def delete(identifier: str, confirm: bool) -> dict[str, Any]:
@@ -131,8 +121,8 @@ def delete(identifier: str, confirm: bool) -> dict[str, Any]:
 # --- export ------------------------------------------------------------------
 
 
-def _exportable(workflow: Workflow) -> tuple[Plist, list[str]]:
-    """The property list with private variable values blanked, as Alfred does."""
+def _exportable(workflow: Workflow) -> tuple[Plist, list[str], list[str]]:
+    """The property list without private values, and which ones were blanked."""
     info = copy.deepcopy(workflow.info)
     redactor = Redactor(workflow)
     blanked = []
@@ -140,7 +130,14 @@ def _exportable(workflow: Workflow) -> tuple[Plist, list[str]]:
         if value and redactor.is_secret(name):
             info["variables"][name] = ""
             blanked.append(name)
-    return info, sorted(blanked)
+    defaults = []
+    for item in info.get("userconfigurationconfig", []):
+        name = str(item.get("variable", ""))
+        default = item.get("config", {}).get("default")
+        if redactor.named(name, default) == HIDDEN:
+            item["config"]["default"] = ""
+            defaults.append(name)
+    return info, sorted(blanked), sorted(defaults)
 
 
 def _leaks(workflow: Workflow, info: Plist, files: list[Path]) -> list[str]:
@@ -170,17 +167,23 @@ def _leaks(workflow: Workflow, info: Plist, files: list[Path]) -> list[str]:
     return found
 
 
+def _is_text(content: bytes) -> bool:
+    """Whether the check of ordinary text has already covered this file."""
+    try:
+        content.decode()
+    except UnicodeDecodeError:
+        return False
+    return len(content) <= MAX_TEXT
+
+
 def _binary_copy(workflow: Workflow, files: list[Path]) -> str | None:
-    """A file that is too large or not text, and holds a private value."""
+    """A file with a private value that the check of ordinary text cannot see."""
     values = Redactor(workflow).values
-    wanted = [v.encode(e) for v in values for e in ("utf-8", "utf-16-le", "utf-16-be")]
-    for path in files if wanted else []:
+    plain = [v.encode() for v in values]
+    wide = [v.encode(e) for v in values for e in ("utf-16-le", "utf-16-be")]
+    for path in files if values else []:
         content = path.read_bytes()
-        try:
-            if len(content) <= MAX_TEXT and content.decode():
-                continue
-        except UnicodeDecodeError:
-            pass
+        wanted = wide if _is_text(content) else plain + wide
         if any(value in content for value in wanted):
             return path.relative_to(workflow.path).as_posix()
     return None
@@ -199,7 +202,7 @@ def export(identifier: str, output_dir: str | None) -> dict[str, Any]:
         raise AlfredError("Exports cannot go inside Alfred's own preferences.")
     stem = re.sub(r"[^\w. -]+", "_", workflow.name).strip(" .") or "workflow"
     target = folder / f"{stem}.alfredworkflow"
-    info, blanked = _exportable(workflow)
+    info, blanked, defaults = _exportable(workflow)
     everything = [
         p
         for p in list_files(workflow.path)
@@ -233,166 +236,10 @@ def export(identifier: str, output_dir: str | None) -> dict[str, Any]:
         "file_path": str(target),
         "files": len(files) + 1,
         "variables_blanked": blanked,
+        "config_defaults_blanked": defaults,
         "links_left_out": [
             str(p.relative_to(workflow.path)) for p in everything if p.is_symlink()
         ],
         "env_files_left_out": [str(p.relative_to(workflow.path)) for p in env_files],
         "check_for_secrets_before_sharing": _leaks(workflow, info, files),
     }
-
-
-# --- import ------------------------------------------------------------------
-
-
-def _entries(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
-    """Every file in the archive, after refusing anything unsafe to unpack."""
-    entries = [e for e in archive.infolist() if not e.is_dir()]
-    if len(entries) > MAX_ENTRIES or sum(e.file_size for e in entries) > MAX_BYTES:
-        raise AlfredError("The archive is too large to import.")
-    seen = set()
-    for entry in entries:
-        kind = stat.S_IFMT(entry.external_attr >> 16)
-        if kind not in (0, stat.S_IFREG):
-            raise AlfredError(f"The archive holds a link or device: {entry.filename}")
-        if "\\" in entry.filename:
-            raise AlfredError(f"Unsafe file name in the archive: {entry.filename}")
-        file_in(Path("/nonexistent"), entry.filename)
-        folded = entry.filename.casefold()
-        if folded in seen:
-            raise AlfredError(f"The archive repeats the file {entry.filename}")
-        seen.add(folded)
-    return [e for e in entries if not JUNK & set(PurePosixPath(e.filename).parts)]
-
-
-def _open(file_path: str) -> tuple[zipfile.ZipFile, list[zipfile.ZipInfo], Plist]:
-    path = Path(file_path).expanduser()
-    if path.suffix != ".alfredworkflow" or not path.is_file():
-        raise AlfredError(f"{path} is not an .alfredworkflow file.")
-    try:
-        archive = zipfile.ZipFile(path)
-    except (zipfile.BadZipFile, OSError) as exc:
-        raise AlfredError(f"{path.name} is not a valid archive.") from exc
-    try:
-        entries = _entries(archive)
-        if "info.plist" not in [e.filename for e in entries]:
-            raise AlfredError("The archive has no info.plist at its top level.")
-        info = parse_plist(_content(archive, "info.plist"), "info.plist")
-        check_shape(info, "info.plist")
-    except BaseException:
-        archive.close()
-        raise
-    return archive, entries, info
-
-
-def _content(archive: zipfile.ZipFile, name: str) -> bytes:
-    try:
-        return archive.read(name)
-    except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError) as exc:
-        raise AlfredError(f"Cannot unpack {name}: {exc}") from exc
-
-
-def inspect(file_path: str) -> dict[str, Any]:
-    """Describe an archive without unpacking it to disk.
-
-    Only values that are secret in an installed workflow are hidden. The archive has no
-    say in it, and neither has the shape of a text, because either would let it hide
-    its own code from this review.
-    """
-    archive, entries, info = _open(file_path)
-    archive.close()
-    secrets = _installed_secrets()
-    sources: set[str] = set()
-    info = _hide(info, secrets, sources)
-    workflow = Workflow(Path("/nonexistent"), info, {})
-    settings = {k: v for k, v in info.items() if k not in ("objects", "uidata")}
-    return {
-        **_plain(settings, MAX_SETTING),
-        "nodes": [_reviewed(node) for node in workflow.objects],
-        "files": [f"{e.filename} ({e.file_size} bytes)" for e in entries][:300],
-        "file_count": len(entries),
-        "hidden_because_secret_in": sorted(sources),
-    }
-
-
-def _installed_secrets() -> dict[str, str]:
-    """What is hidden in the installed workflows, longest first, and in which one."""
-    known: dict[str, str] = {}
-    for workflow in load_all()[0]:
-        redactor = Redactor(workflow)
-        redactor.learn({**workflow.info, "prefs": workflow.prefs})
-        known |= dict.fromkeys(redactor.values, redactor.text(workflow.name))
-    return dict(sorted(known.items(), key=lambda pair: len(pair[0]), reverse=True))
-
-
-def _hide(value: Any, secrets: dict[str, str], sources: set[str]) -> Any:
-    """Hide the secrets, and note which workflows they came from."""
-    if isinstance(value, str):
-        for secret, source in secrets.items():
-            if secret in value:
-                value = value.replace(secret, HIDDEN)
-                sources.add(source)
-        return value
-    if isinstance(value, dict):
-        return {key: _hide(item, secrets, sources) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_hide(item, secrets, sources) for item in value]
-    return value
-
-
-def _plain(value: Any, limit: int) -> Any:
-    """Plist content that can be shown as JSON; anything cut short is marked."""
-    if isinstance(value, str):
-        return shorten(value, limit)
-    if isinstance(value, bytes):
-        return f"<{len(value)} bytes>"
-    if isinstance(value, dict):
-        return {str(k): _plain(v, limit) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_plain(item, limit) for item in value]
-    return value if isinstance(value, bool | int | float) else str(value)
-
-
-def _reviewed(node: Plist) -> Plist:
-    shown: Plist = _plain(node, MAX_SCRIPT)
-    config = shown.get("config", {})
-    if short_type(node) in SCRIPT_TYPES:
-        number: Any = config.get("type")
-        config["type"] = LANGUAGE_NAMES.get(number, f"unknown ({number})")
-    return shown | {"type": short_type(node)}
-
-
-def import_file(
-    file_path: str, bundleid: str | None, enable: bool, confirm: bool
-) -> dict[str, Any]:
-    """Install an archive as a new workflow. Never replaces an existing one."""
-    if not confirm:
-        return inspect(file_path) | {
-            "applied": False,
-            "note": "Not imported. This is code that will run on this Mac: review "
-            "it, then call again with confirm=true. The contents of the files in "
-            "the archive are not shown here, long text is marked where it is cut, and "
-            f"{HIDDEN} stands for a value that is secret in an installed workflow, "
-            "named in hidden_because_secret_in. If you do not trust that workflow, "
-            "treat the hidden text as code nobody has reviewed.",
-        }
-    archive, entries, info = _open(file_path)
-    with archive, locked():
-        if bundleid is not None:
-            info["bundleid"] = bundleid
-        if info.get("bundleid"):
-            check_bundleid(str(info["bundleid"]))
-        info["disabled"] = not enable
-        cleared = strip_hotkeys(info)
-        with staging() as stage:
-            new = stage / "new"
-            new.mkdir()
-            for entry in entries:
-                if entry.filename.casefold() in RESERVED_FILES:
-                    continue
-                target = file_in(new, entry.filename)
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(_content(archive, entry.filename))
-                runnable = (entry.external_attr >> 16) & 0o111
-                os.chmod(target, 0o755 if runnable else 0o644)
-            (new / "info.plist").write_bytes(dump(info, "info.plist"))
-            return _install(new) | {"hotkeys_cleared": cleared}

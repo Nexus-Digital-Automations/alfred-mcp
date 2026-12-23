@@ -154,7 +154,7 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
 | Medium | The import review cut scripts without saying so and left out other nodes | Every node is shown and cuts are marked |
 | Medium | An archive could mark its own code as secret, so the review hid it | The archive has no say in what is hidden, and its variables and connections are shown |
 | High | Exporting a workflow and inspecting the file showed secrets in its scripts | Values that are secret in an installed workflow are hidden in the review |
-| Medium | Export blanked a secret variable but kept copies of its value, which an import then showed | Such exports are refused; large and binary files are checked too |
+| Medium | Export blanked a secret variable but kept copies of its value, which an import then showed | Such exports are refused; large and binary files are checked too, and secret configuration defaults are blanked |
 | Medium | The check for exposed secrets missed partly exposed ones and ones with Windows line endings, and a file name could switch part of it off | Every character is compared, line endings are kept, and settings are kept apart from files |
 | Medium | Editing beside a secret, or changing its variable, could expose a copy of it | Such edits are refused |
 | Medium | A name could match another workflow's bundle ID | Refused as ambiguous |
@@ -175,15 +175,16 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
   the client proposes, and keep approval prompts on for the tools that change things.
 - **Hiding secrets is best effort.** It cannot recognise a secret with an ordinary name and
   an ordinary-looking value, or an old key left in a file after its variable was changed
-  outside this server.
+  outside this server. Secret values shorter than six characters are hidden in their own
+  variable, but not where they are repeated elsewhere.
   A client that already guesses a whole secret can confirm the guess by writing it into a
   script, because it then comes back hidden or is refused.
   A client that may edit workflows could also write a script that reads the secret.
-- **An exported file still contains secrets written directly into scripts.** The export lists
-  where. Once the original workflow is changed or deleted, inspecting or importing the file
+- **An exported file still contains secrets written directly into scripts, readmes or
+  files.** The export lists where it recognises one. Once the original workflow is changed or deleted, inspecting or importing the file
   can show them.
 - **An installed workflow can hide text in the review of another archive**, by marking that
-  text as its own secret. The review names the workflow responsible.
+  text as its own secret. The review gives the ID and name of each workflow responsible.
 - **The import review does not show the contents of extra files** in the archive, only
   their names.
 - **A crash in the middle of a restore** can leave a hidden `.alfred-mcp-…` folder among the

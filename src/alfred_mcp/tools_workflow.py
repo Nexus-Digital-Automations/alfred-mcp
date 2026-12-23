@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Any, Literal
 
-from . import alfred, nodes, packaging, store, validate
+from . import alfred, archives, nodes, packaging, store, validate
 from .app import DESTROY, RUN, WRITE, tool
 from .bundle import Plist, Workflow, load_all, resolve
 from .errors import AlfredError
@@ -59,6 +59,15 @@ def alfred_create_workflow(
     missing = [need for need in NEEDS.get(template, ()) if not given[need]]
     if missing:
         raise AlfredError(f"The {template} template needs {' and '.join(missing)}.")
+    unused = [
+        arg
+        for arg in ("keyword", "trigger_id")
+        if given[arg] and arg not in NEEDS.get(template, ())
+    ]
+    if script and template == "empty":
+        unused.append("script")
+    if unused:
+        raise AlfredError(f"The {template} template does not use {', '.join(unused)}.")
     if bundleid:
         packaging.check_bundleid(bundleid)
     if nodes.language_number(language) == EXTERNAL:
@@ -132,6 +141,8 @@ def alfred_duplicate_workflow(
         dry_run: Only report what would be copied.
     """
     reject_placeholders(name)
+    if not name.strip():
+        raise AlfredError("A name is required.")
     return packaging.duplicate(identifier, name, bundleid, enabled, dry_run)
 
 
@@ -150,7 +161,7 @@ def alfred_import_workflow(
         enable: Enable it at once.
         confirm: Without true, only shows what the file contains.
     """
-    return packaging.import_file(file_path, bundleid, enable, confirm)
+    return archives.import_file(file_path, bundleid, enable, confirm)
 
 
 @tool(WRITE)
@@ -159,7 +170,8 @@ def alfred_export_workflow(
 ) -> dict[str, Any]:
     """Save a workflow as an .alfredworkflow file. Never replaces a file.
 
-    The user's settings are left out and secret variables are blanked. Refused if a
+    The user's settings are left out and secret variables and
+    configuration defaults are blanked. Refused if a
     script or file holds a readable copy of one. Check
     check_for_secrets_before_sharing in the result before giving the file to anyone.
 

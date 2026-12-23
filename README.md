@@ -63,7 +63,7 @@ workflows. The newest 20 snapshots of each workflow are kept in
 | **Whole workflows** | |
 | `alfred_duplicate_workflow` | Copy, disabled and without hotkeys |
 | `alfred_import_workflow` | Install a file, disabled; needs `confirm` |
-| `alfred_export_workflow` | Save as a file, without private values |
+| `alfred_export_workflow` | Save as a file, with secret variables and defaults blanked. Lists other places that seem to hold a secret |
 | `alfred_delete_workflow` | Move to the Trash; needs `confirm` |
 | `alfred_restore_snapshot` | Undo |
 | **Alfred** | |

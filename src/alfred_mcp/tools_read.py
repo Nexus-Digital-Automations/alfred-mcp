@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from . import files, nodes, packaging, settings, store, validate
+from . import archives, files, nodes, settings, store, validate
 from .app import READ, tool
 from .bundle import Plist, Workflow, list_files, load_all, resolve
 from .catalogue import NODE_TYPES
@@ -206,7 +206,7 @@ def alfred_inspect_archive(file_path: str) -> dict[str, Any]:
 
     Values that are secret in an installed workflow are hidden; nothing else is.
     """
-    return packaging.inspect(file_path)
+    return archives.inspect(file_path)
 
 
 @tool(READ)

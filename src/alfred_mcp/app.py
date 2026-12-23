@@ -25,8 +25,9 @@ Reads, builds, edits and triggers Alfred 5 workflows on this Mac.
 - Workflows are matched by exact ID, bundle ID or name. IDs are safest.
 - Changes are saved at once, after a snapshot. Pass dry_run=true to see the diff first.
   Undo with alfred_restore_snapshot.
-- Values that look like secrets are shown as [hidden-by-alfred-mcp]. They cannot be
-  revealed. Edit around them with old_text.
+- Values that look like secrets are shown as [hidden-by-alfred-mcp]. No tool
+  reveals them, and do not try to get at them another way. Edit around them with
+  old_text.
 - Build order: alfred_create_workflow, then alfred_add_node, alfred_connect_nodes and
   alfred_validate_workflow.
 """
