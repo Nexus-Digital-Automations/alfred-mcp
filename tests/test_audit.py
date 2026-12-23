@@ -272,7 +272,13 @@ def test_review_names_the_workflow_that_hides_something(
 
 def test_export_blanks_secret_configuration_defaults(make: Make) -> None:
     # "Don't Export" protects the user's own value, not the default the author ships.
-    defaults = {"api_token": LITERAL, "city": "Oslo", "folder": "projects"}
+    # A default that is itself shaped like a key goes, whatever the field is called.
+    defaults = {
+        "api_token": LITERAL,
+        "city": "Oslo",
+        "folder": "projects",
+        "account": "sk-" + FAKE,
+    }
     fields = [
         {"type": "textfield", "variable": name, "config": {"default": value}}
         for name, value in defaults.items()
@@ -288,8 +294,35 @@ def test_export_blanks_secret_configuration_defaults(make: Make) -> None:
     with zipfile.ZipFile(done["file_path"]) as made:
         info = plistlib.loads(made.read("info.plist"))
     kept = [item["config"]["default"] for item in info["userconfigurationconfig"]]
-    assert kept == ["", "Oslo", "projects"]
-    assert done["config_defaults_blanked"] == ["api_token"]
+    assert kept == ["", "Oslo", "projects", ""]
+    assert done["config_defaults_blanked"] == ["account", "api_token"]
+
+
+def test_export_keeps_the_default_choice_of_a_menu(make: Make) -> None:
+    # The choices are part of the workflow, so blanking one hides nothing.
+    choices = {"default": "oauth-flow", "pairs": [["OAuth", "oauth-flow"]]}
+    field = {"type": "popupbutton", "variable": "auth_mode", "config": choices}
+    make(1, "One", userconfigurationconfig=[field])
+    done = whole.alfred_export_workflow("One")
+    with zipfile.ZipFile(done["file_path"]) as made:
+        info = plistlib.loads(made.read("info.plist"))
+    assert info["userconfigurationconfig"] == [field]
+    assert done["config_defaults_blanked"] == []
+
+
+def test_corrupt_archive_is_refused_clearly(tmp_path: Path) -> None:
+    path = tmp_path / "a.alfredworkflow"
+    archive(path, {})
+    text = os.urandom(200).hex()
+    with zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED) as out:
+        out.writestr("a.txt", text)
+        entry = out.getinfo("a.txt")
+    raw = bytearray(path.read_bytes())
+    start = entry.header_offset + 30 + len("a.txt")
+    raw[start : start + 20] = b"\xff" * 20
+    path.write_bytes(raw)
+    with pytest.raises(ToolError, match=r"Cannot unpack a\.txt"):
+        whole.alfred_import_workflow(str(path), confirm=True)
 
 
 def test_archive_cannot_unpack_more_than_it_declares(tmp_path: Path) -> None:

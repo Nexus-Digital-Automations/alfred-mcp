@@ -154,7 +154,7 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
 | Medium | The import review cut scripts without saying so and left out other nodes | Every node is shown and cuts are marked |
 | Medium | An archive could mark its own code as secret, so the review hid it | The archive has no say in what is hidden, and its variables and connections are shown |
 | High | Exporting a workflow and inspecting the file showed secrets in its scripts | Values that are secret in an installed workflow are hidden in the review |
-| Medium | Export blanked a secret variable but kept copies of its value, which an import then showed | Such exports are refused; large and binary files are checked too, and defaults of fields with a secret-looking name are blanked |
+| Medium | Export blanked a secret variable but kept copies of its value, which an import then showed | Such exports are refused; large and binary files are checked too, and configuration defaults with a secret-looking name or value are blanked (a menu's default only if its value looks secret) |
 | Medium | The check for exposed secrets missed partly exposed ones and ones with Windows line endings, and a file name could switch part of it off | Every character is compared, line endings are kept, and settings are kept apart from files |
 | Medium | Editing beside a secret, or changing its variable, could expose a copy of it | Such edits are refused |
 | Medium | An archive could unpack far more into memory than it declared | It is read in small pieces, and unusual compression is refused |

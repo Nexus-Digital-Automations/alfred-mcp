@@ -135,7 +135,10 @@ def _exportable(workflow: Workflow) -> tuple[Plist, list[str], list[str]]:
         name = str(item.get("variable", ""))
         default = item.get("config", {}).get("default")
         # Being marked "Don't Export" protects the user's value, not this default.
-        if secret_name(name) and redactor.named(name, default) == HIDDEN:
+        # The choices of a menu are part of the workflow, so its default is no secret.
+        named = secret_name(name) and item.get("type") != "popupbutton"
+        shaped = isinstance(default, str) and Redactor().text(default) == HIDDEN
+        if shaped or (named and redactor.named(name, default) == HIDDEN):
             item["config"]["default"] = ""
             defaults.append(name)
     return info, sorted(blanked), sorted(defaults)

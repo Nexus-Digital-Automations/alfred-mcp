@@ -3,6 +3,7 @@
 import os
 import stat
 import zipfile
+import zlib
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -81,7 +82,14 @@ def _content(archive: zipfile.ZipFile, name: str) -> bytes:
         # Small reads: one large read unpacks everything before it checks the size.
         with archive.open(name) as source:
             return b"".join(iter(lambda: source.read(CHUNK), b""))
-    except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError) as exc:
+    except (
+        zipfile.BadZipFile,
+        zlib.error,
+        EOFError,
+        RuntimeError,
+        NotImplementedError,
+        OSError,
+    ) as exc:
         raise AlfredError(f"Cannot unpack {name}: {exc}") from exc
 
 
