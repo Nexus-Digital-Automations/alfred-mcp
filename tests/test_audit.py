@@ -73,13 +73,32 @@ def test_edits_beside_a_secret_do_not_reveal_it(make: Make) -> None:
         assert errors[1] == errors[2]
 
 
-def test_diff_hides_a_secret_whose_name_changes(make: Make) -> None:
+def test_edits_that_would_expose_a_secret_are_refused(make: Make) -> None:
     code = f'api_token = "{LITERAL}"\n'
-    make(1, "One", objects=[node("RUN", "action.script", script=code, type=9)])
-    shown = edit.alfred_edit_node(
-        "One", "RUN", {"script": f'x = "{LITERAL}"\n'}, dry_run=True
+    listed = "listed-value-1"
+    folder = make(
+        1,
+        "One",
+        objects=[node("RUN", "action.script", script=code, type=9)],
+        variables={"my_password": FAKE, "listed": listed, "city": "Oslo"},
+        variablesdontexport=["listed"],
     )
-    assert LITERAL not in json.dumps(shown)
+    (folder / "main.py").write_text(f'{code}call("{FAKE}")\n')
+    before = tree_digest(folder)
+    renamed = {"script": f'x = "{LITERAL}"\n'}
+    attempts: list[Callable[[], Any]] = [
+        lambda: edit.alfred_edit_node("One", "RUN", renamed, dry_run=True),
+        # Without its closing quote the assignment is no longer recognised.
+        lambda: edit.alfred_edit_file("One", "main.py", "\nx(", '"\ncall('),
+        lambda: edit.alfred_delete_variable("One", "my_password"),
+        lambda: edit.alfred_set_variable("One", "my_password", "another-one-1"),
+    ]
+    for attempt in attempts:
+        with pytest.raises(ToolError, match="would become readable") as caught:
+            attempt()
+        assert LITERAL not in str(caught.value)
+    assert tree_digest(folder) == before
+    assert edit.alfred_delete_variable("One", "city")["applied"]
 
 
 @pytest.mark.parametrize(
@@ -168,6 +187,22 @@ def test_hiding_secrets_is_fast(make: Make, text: str) -> None:
 
 
 # --- importing ---------------------------------------------------------------
+
+
+def test_archive_cannot_hide_its_code_from_the_review(tmp_path: Path) -> None:
+    payload = "echo SCRIPT_PAYLOAD"
+    info = {
+        "objects": [node("A", "action.script", script=payload, type=5)],
+        "variables": {"token": payload, "other": "VARIABLE_PAYLOAD"},
+        "variablesdontexport": ["other"],
+        "connections": {"A": [{"destinationuid": "LINKED", "modifiers": 0}]},
+    }
+    file = archive(tmp_path / "a.alfredworkflow", info)
+    shown = whole.alfred_import_workflow(file)
+    assert shown["nodes"][0]["config"]["script"] == payload
+    text = json.dumps(shown)
+    assert "VARIABLE_PAYLOAD" in text
+    assert "LINKED" in text
 
 
 def test_review_shows_every_node_and_marks_cuts(tmp_path: Path) -> None:

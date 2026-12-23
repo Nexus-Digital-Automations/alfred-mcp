@@ -141,7 +141,7 @@ unreadable workflows were left out of the list.
 
 ## Audit of the rewritten server
 
-A second reviewer, a separate AI agent, audited the new code on 2026-12-23 and tried to
+Separate AI review agents audited the new code on 2026-12-23 and tried to
 break it. File names, IDs, archives and `osascript` arguments held up. It found the
 problems below. Each was reproduced with a test that failed, then fixed; the tests are in
 `tests/test_audit.py`.
@@ -152,6 +152,8 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
 | Medium | Editing the name beside a secret revealed it, and `old_text` confirmed guesses | Text hidden in either version is hidden in both; `old_text` cannot touch a secret |
 | Medium | Unquoted secrets were missed, and exports included `.env` files | More patterns; `.env` files are left out and all text is checked |
 | Medium | The import review cut scripts without saying so and left out other nodes | Every node is shown and cuts are marked |
+| Medium | An archive could mark its own code as secret, so the review hid it | Nothing in an archive is hidden, and its variables and connections are shown |
+| Medium | Editing beside a secret, or changing its variable, could expose a copy of it | Such edits are refused |
 | Medium | A name could match another workflow's bundle ID | Refused as ambiguous |
 | Medium | File edits and restores could overwrite a change made at the same moment | Checked again just before writing |
 | Medium | A malformed workflow could be installed although the tool reported failure | Checked before installing |
@@ -169,7 +171,8 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
 - **Creating, importing or editing a workflow installs code** that runs as you. Read what
   the client proposes, and keep approval prompts on for the tools that change things.
 - **Hiding secrets is best effort.** It cannot recognise a secret with an ordinary name and
-  an ordinary-looking value, or an old key left in a file after its variable was changed.
+  an ordinary-looking value, or an old key left in a file after its variable was changed
+  outside this server.
   A client that may edit workflows could also write a script that reads the secret.
 - **The import review does not show the contents of extra files** in the archive, only
   their names.

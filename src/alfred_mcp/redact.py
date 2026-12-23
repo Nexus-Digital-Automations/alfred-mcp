@@ -1,5 +1,6 @@
 """Hide values that look like credentials in everything the server returns."""
 
+import functools
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -40,6 +41,7 @@ _ATTRIBUTE = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+")
 _REFERENCE = re.compile(r"\$\w+|\$?\{[^{}]*\}|\$\(.*", re.DOTALL)
 
 
+@functools.lru_cache(maxsize=10_000)
 def secret_name(name: str) -> bool:
     return bool(_NAME.search(re.sub("keywords?", "", name, flags=re.IGNORECASE)))
 

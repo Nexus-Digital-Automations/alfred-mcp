@@ -29,6 +29,7 @@ from .bundle import (
     workflows_dir,
 )
 from .errors import AlfredError
+from .exposure import refuse_exposure
 from .redact import Redactor, shorten
 from .validate import clashes, new_problems
 
@@ -258,6 +259,7 @@ def change(
             writes["prefs.plist"] = prefs
         if not writes:
             return result | {"applied": False, "note": "Nothing to change."}
+        refuse_exposure(before, workflow)
         result["diff"] = workflow_diff(before, workflow)
         problems = new_problems(before, workflow)
         if problems:
@@ -340,7 +342,10 @@ def restore(folder_id: str, snapshot_id: str, dry_run: bool) -> dict[str, Any]:
                 raise
         prune(folder_id)
         result["problems"] = _clashes_of(target)
-        return result | {"applied": True, "alfred_reload": alfred.reload(folder_id)}
+        return result | {
+            "applied": True,
+            "alfred_reload": alfred.reload(folder_id, not replacing),
+        }
 
 
 def _clashes_of(path: Path) -> list[dict[str, Any]]:

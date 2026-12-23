@@ -31,7 +31,7 @@ from .languages import LANGUAGE_NAMES
 from .nodes import SCRIPT_TYPES, renew_uids, short_type, strip_hotkeys
 from .redact import Redactor, shorten
 from .store import dump, install, locked, prune, snapshot, staging
-from .validate import clashes, keywords, problems
+from .validate import clashes, problems
 
 MAX_ENTRIES = 10_000
 MAX_BYTES = 300 * 1024 * 1024
@@ -76,7 +76,7 @@ def _install(prepared: Path) -> dict[str, Any]:
         "bundleid": workflow.bundleid,
         "disabled": bool(workflow.info.get("disabled")),
         "problems": found,
-        "alfred_reload": alfred.reload(workflow.id),
+        "alfred_reload": alfred.reload(workflow.id, new=True),
     }
 
 
@@ -265,38 +265,43 @@ def _content(archive: zipfile.ZipFile, name: str) -> bytes:
 
 
 def inspect(file_path: str) -> dict[str, Any]:
-    """Describe an archive without unpacking it to disk."""
+    """Describe an archive without unpacking it to disk.
+
+    Nothing is hidden: the archive says itself which values are secret, so hiding them
+    would let it hide its own code from this review.
+    """
     archive, entries, info = _open(file_path)
     archive.close()
     workflow = Workflow(Path("/nonexistent"), info, {})
-    redactor = Redactor(workflow)
+    settings = {k: v for k, v in info.items() if k not in ("objects", "uidata")}
     return {
-        "name": workflow.name,
-        "bundleid": workflow.bundleid,
-        "createdby": redactor.tree(info.get("createdby", "")),
-        "version": str(info.get("version", "")),
-        "description": redactor.tree(info.get("description", "")),
-        "keywords": keywords(workflow),
-        "nodes": [_reviewed(node, redactor) for node in workflow.objects],
+        **_plain(settings, MAX_SETTING),
+        "nodes": [_reviewed(node) for node in workflow.objects],
         "files": [f"{e.filename} ({e.file_size} bytes)" for e in entries][:300],
         "file_count": len(entries),
     }
 
 
-def _reviewed(node: Plist, redactor: Redactor) -> Plist:
-    """A node with all its settings; anything cut short is marked."""
-    config = {
-        key: (
-            shorten(value, MAX_SCRIPT if key == "script" else MAX_SETTING)
-            if isinstance(value, str)
-            else value
-        )
-        for key, value in redactor.tree(node.get("config", {})).items()
-    }
+def _plain(value: Any, limit: int) -> Any:
+    """Plist content that can be shown as JSON; anything cut short is marked."""
+    if isinstance(value, str):
+        return shorten(value, limit)
+    if isinstance(value, bytes):
+        return f"<{len(value)} bytes>"
+    if isinstance(value, dict):
+        return {str(k): _plain(v, limit) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain(item, limit) for item in value]
+    return value if isinstance(value, bool | int | float) else str(value)
+
+
+def _reviewed(node: Plist) -> Plist:
+    shown: Plist = _plain(node, MAX_SCRIPT)
+    config = shown.get("config", {})
     if short_type(node) in SCRIPT_TYPES:
         number: Any = config.get("type")
         config["type"] = LANGUAGE_NAMES.get(number, f"unknown ({number})")
-    return {"uid": node["uid"], "type": short_type(node), "config": config}
+    return shown | {"type": short_type(node)}
 
 
 def import_file(

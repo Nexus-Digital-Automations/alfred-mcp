@@ -6,11 +6,11 @@ from typing import Any
 from . import alfred
 from .bundle import RESERVED_FILES, Workflow, file_in, resolve
 from .errors import AlfredError
+from .exposure import MAX_TEXT, refuse_exposure
 from .nodes import replace_once
 from .redact import TRUNCATED, Redactor
 from .store import atomic_write, locked, prune, snapshot, text_diff
 
-MAX_TEXT = 2_000_000
 MAX_CHARS = 40_000
 
 
@@ -88,6 +88,7 @@ def edit(
         result = {"workflow_id": workflow.id, "file": name, "created": not exists}
         if exists and new == old and mode == old_mode:
             return result | {"applied": False, "note": "Nothing to change."}
+        refuse_exposure(workflow, workflow, {name: new})
         redactor.learn(old, new)
         result["diff"] = text_diff(redactor.text(old), redactor.text(new), name)
         if mode != old_mode:

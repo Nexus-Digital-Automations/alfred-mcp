@@ -1,6 +1,7 @@
 """Building and editing workflows through the tools."""
 
 import plistlib
+import time
 from pathlib import Path
 from typing import Any
 
@@ -10,12 +11,13 @@ from conftest import Make
 from mcp import Client
 from mcp.server.mcpserver.exceptions import ToolError
 
-from alfred_mcp import store
+from alfred_mcp import alfred, store
 from alfred_mcp import tools_edit as edit
 from alfred_mcp import tools_read as read
 from alfred_mcp import tools_workflow as whole
 from alfred_mcp.bundle import tree_digest
 from alfred_mcp.catalogue import NODE_TYPES, PREFIX
+from alfred_mcp.errors import AlfredError
 from alfred_mcp.redact import secret_name
 from alfred_mcp.server import mcp
 
@@ -278,3 +280,26 @@ def test_calls_within_the_same_workflow_are_understood(make: Make) -> None:
     assert len(shown) < 4_100
     full = read.alfred_get_workflow("One", node_uid="LIST")["node"]["config"]["items"]
     assert len(full) == 5_000
+
+
+def test_new_workflow_waits_until_alfred_knows_it(
+    make: Make, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make(1, "One")
+    answers = ["Workflow not found", "Workflow not found", ""]
+    calls = []
+
+    def fake_osascript(*args: str) -> None:
+        calls.append(args)
+        answer = answers.pop(0)
+        if answer:
+            raise AlfredError(answer)
+
+    monkeypatch.setattr(alfred, "is_live", lambda: True)
+    monkeypatch.setattr(alfred, "osascript", fake_osascript)
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    assert whole.alfred_create_workflow("New")["alfred_reload"] == "ok"
+    assert len(calls) == 3
+    answers[:] = ["Not allowed"]
+    done = whole.alfred_create_workflow("Newer")
+    assert done["alfred_reload"] == "failed: Not allowed"

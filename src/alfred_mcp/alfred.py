@@ -1,6 +1,7 @@
 """The only module that talks to Alfred or runs a program."""
 
 import subprocess
+import time
 from pathlib import Path
 
 from .bundle import is_live
@@ -14,6 +15,8 @@ TRIGGER = (
     f"on run argv\n{APP}run trigger (item 1 of argv) in workflow (item 2 of argv) "
     "with argument (item 3 of argv)\nend run"
 )
+
+NEW_FOLDER_WAIT = 20  # seconds
 
 
 def osascript(script: str, *args: str) -> None:
@@ -40,15 +43,22 @@ def osascript(script: str, *args: str) -> None:
         raise AlfredError(f"Alfred refused: {done.stderr.strip()}")
 
 
-def reload(folder_id: str) -> str:
-    """Ask Alfred to re-read a workflow. The save has already succeeded by now."""
+def reload(folder_id: str, new: bool = False) -> str:
+    """Ask Alfred to re-read a workflow. The save has already succeeded by now.
+
+    Alfred needs about five seconds to notice a new folder, so wait for that.
+    """
     if not is_live():
         return "skipped (test bundle)"
-    try:
-        osascript(RELOAD, folder_id)
-    except AlfredError as exc:
-        return f"failed: {exc}"
-    return "ok"
+    deadline = time.monotonic() + (NEW_FOLDER_WAIT if new else 0)
+    while True:
+        try:
+            osascript(RELOAD, folder_id)
+            return "ok"
+        except AlfredError as exc:
+            if "not found" not in str(exc) or time.monotonic() >= deadline:
+                return f"failed: {exc}"
+        time.sleep(0.5)
 
 
 def trash(path: Path) -> None:

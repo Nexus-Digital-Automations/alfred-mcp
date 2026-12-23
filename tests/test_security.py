@@ -295,6 +295,8 @@ def test_secrets_are_never_returned(make: Make) -> None:
             read.alfred_get_variables("One"),
             read.alfred_read_file("One", "main.py"),
             edit.alfred_edit_file("One", "main.py", "x", old_text="call"),
+            # The key can only change once no copy of the old one is left behind.
+            edit.alfred_delete_file("One", "main.py"),
             edit.alfred_set_variable("One", "api_key", "brand-new-value"),
             edit.alfred_set_config("One", "login_token", "another-new-value"),
         ]
