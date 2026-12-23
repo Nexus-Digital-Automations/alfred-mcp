@@ -40,3 +40,19 @@ ENV/
 # Environment & Local secrets
 .env
 .env.local
+
+# Personal Alfred content must never be committed
+*.alfredworkflow
+*.alfredpreferences/
+*.plist
+snapshots/
+
+# Local tool state
+.claude/
+.claude-backups/
+logs/
+
+# Claude Code session state — auto-added
+.claude/data/
+.claude/artifacts/
+.claude/reports/

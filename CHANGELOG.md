@@ -1,18 +1,35 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+## [2.0.0] - 2026-12-23
+
+A rewrite after a security review. See [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
+
+### Added
+
+- Add, edit, remove, connect and disconnect nodes
+- Workflow variables and user configuration, with secrets hidden
+- A verified snapshot before every change, and restoring one
+- Validation of one workflow or all of them
+- Duplicate a workflow; inspect and import `.alfredworkflow` files
+- Read and delete files inside a workflow
+- `dry_run` on edits, and `old_text` to change part of a script or file
+- Tests, type checks and a locked dependency tree
+
+### Changed
+
+- Workflows are matched exactly, never by part of a name
+- `alfred_delete_workflow` needs `confirm=true`
+- `alfred_run_trigger` takes `identifier` instead of `bundleid`
+- `alfred_create_workflow` takes `language` instead of `script_type`, no longer takes
+  `category`, and `hotkey_trigger` is now `hotkey_script`
+- `alfred_export_workflow` never replaces a file and leaves out private values
+- Needs Python 3.13 or newer
+
+### Removed
+
+- `install.sh` and `--install`, which edited other apps' settings
+- `fastmcp` and `send2trash`
 
 ## [1.0.0] - 2026-08-17
 
-### Added
-- `alfred_list_workflows` — list and search installed Alfred workflows by name, bundle ID, or keyword
-- `alfred_get_workflow` — deep inspection of workflow metadata, nodes, script code, connections, and files
-- `alfred_create_workflow` — create new Alfred 5 workflows from templates (`keyword_script`, `script_filter`, `hotkey_trigger`, `empty`)
-- `alfred_update_workflow_info` — update workflow metadata (name, description, bundle ID, README, version, disabled state)
-- `alfred_update_script_node` — update script code or keyword on a target script node
-- `alfred_edit_file` — create or overwrite files inside a workflow folder (scripts, modules, config assets)
-- `alfred_delete_workflow` — safely move a workflow folder to macOS Trash
-- `alfred_export_workflow` — package a workflow into a distributable `.alfredworkflow` file
-- `alfred_run_trigger` — fire Alfred External Triggers via AppleScript
-- Automated installer (`install.sh`) for Claude Desktop, Cursor, and Antigravity IDE
-- `uvx` / zero-clone install support via `pyproject.toml` entry point
+The original release by [saihgupr](https://github.com/saihgupr/alfred-mcp).
