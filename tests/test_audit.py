@@ -4,6 +4,7 @@ import json
 import os
 import plistlib
 import time
+import tracemalloc
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -270,17 +271,53 @@ def test_review_names_the_workflow_that_hides_something(
 
 
 def test_export_blanks_secret_configuration_defaults(make: Make) -> None:
+    # "Don't Export" protects the user's own value, not the default the author ships.
+    defaults = {"api_token": LITERAL, "city": "Oslo", "folder": "projects"}
     fields = [
         {"type": "textfield", "variable": name, "config": {"default": value}}
-        for name, value in (("api_token", LITERAL), ("city", "Oslo"))
+        for name, value in defaults.items()
     ]
-    make(1, "One", userconfigurationconfig=fields)
+    make(
+        1,
+        "One",
+        userconfigurationconfig=fields,
+        variablesdontexport=["folder"],
+        readme="choose projects",
+    )
     done = whole.alfred_export_workflow("One")
     with zipfile.ZipFile(done["file_path"]) as made:
         info = plistlib.loads(made.read("info.plist"))
     kept = [item["config"]["default"] for item in info["userconfigurationconfig"]]
-    assert kept == ["", "Oslo"]
+    assert kept == ["", "Oslo", "projects"]
     assert done["config_defaults_blanked"] == ["api_token"]
+
+
+def test_archive_cannot_unpack_more_than_it_declares(tmp_path: Path) -> None:
+    path = tmp_path / "a.alfredworkflow"
+    archive(path, {})
+    size = 60_000_000
+    with zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED) as out:
+        out.writestr("big.txt", b"0" * size)
+    # Claim a size of one byte in both places a zip file states it.
+    raw = path.read_bytes()
+    assert raw.count(size.to_bytes(4, "little")) == 2
+    path.write_bytes(raw.replace(size.to_bytes(4, "little"), (1).to_bytes(4, "little")))
+    tracemalloc.start()
+    try:
+        with pytest.raises(ToolError, match="Cannot unpack"):
+            whole.alfred_import_workflow(str(path), confirm=True)
+        assert tracemalloc.get_traced_memory()[1] < 20_000_000
+    finally:
+        tracemalloc.stop()
+
+
+def test_unusual_compression_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "a.alfredworkflow"
+    archive(path, {})
+    with zipfile.ZipFile(path, "a", zipfile.ZIP_LZMA) as out:
+        out.writestr("a.txt", "text")
+    with pytest.raises(ToolError, match="compression"):
+        read.alfred_inspect_archive(str(path))
 
 
 def test_archives_in_cloud_storage_are_not_read(home: Path, tmp_path: Path) -> None:

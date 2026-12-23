@@ -24,7 +24,7 @@ from .bundle import (
 from .errors import AlfredError
 from .exposure import MAX_TEXT, exposed_place
 from .nodes import renew_uids, short_type, strip_hotkeys
-from .redact import HIDDEN, Redactor
+from .redact import HIDDEN, Redactor, secret_name
 from .store import dump, install, locked, prune, snapshot, staging
 from .validate import clashes, problems
 
@@ -134,7 +134,8 @@ def _exportable(workflow: Workflow) -> tuple[Plist, list[str], list[str]]:
     for item in info.get("userconfigurationconfig", []):
         name = str(item.get("variable", ""))
         default = item.get("config", {}).get("default")
-        if redactor.named(name, default) == HIDDEN:
+        # Being marked "Don't Export" protects the user's value, not this default.
+        if secret_name(name) and redactor.named(name, default) == HIDDEN:
             item["config"]["default"] = ""
             defaults.append(name)
     return info, sorted(blanked), sorted(defaults)

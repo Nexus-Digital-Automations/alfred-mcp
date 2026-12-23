@@ -25,6 +25,7 @@ from .store import dump, locked, staging
 
 MAX_ENTRIES = 10_000
 MAX_BYTES = 300 * 1024 * 1024
+CHUNK = 64 * 1024
 MAX_SCRIPT = 20_000
 MAX_SETTING = 4_000
 
@@ -39,6 +40,8 @@ def _entries(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
         kind = stat.S_IFMT(entry.external_attr >> 16)
         if kind not in (0, stat.S_IFREG):
             raise AlfredError(f"The archive holds a link or device: {entry.filename}")
+        if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise AlfredError(f"Unsupported compression: {entry.filename}")
         if "\\" in entry.filename:
             raise AlfredError(f"Unsafe file name in the archive: {entry.filename}")
         file_in(Path("/nonexistent"), entry.filename)
@@ -75,7 +78,9 @@ def _open(file_path: str) -> tuple[zipfile.ZipFile, list[zipfile.ZipInfo], Plist
 
 def _content(archive: zipfile.ZipFile, name: str) -> bytes:
     try:
-        return archive.read(name)
+        # Small reads: one large read unpacks everything before it checks the size.
+        with archive.open(name) as source:
+            return b"".join(iter(lambda: source.read(CHUNK), b""))
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError, OSError) as exc:
         raise AlfredError(f"Cannot unpack {name}: {exc}") from exc
 

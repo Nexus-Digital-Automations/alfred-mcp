@@ -154,9 +154,10 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
 | Medium | The import review cut scripts without saying so and left out other nodes | Every node is shown and cuts are marked |
 | Medium | An archive could mark its own code as secret, so the review hid it | The archive has no say in what is hidden, and its variables and connections are shown |
 | High | Exporting a workflow and inspecting the file showed secrets in its scripts | Values that are secret in an installed workflow are hidden in the review |
-| Medium | Export blanked a secret variable but kept copies of its value, which an import then showed | Such exports are refused; large and binary files are checked too, and secret configuration defaults are blanked |
+| Medium | Export blanked a secret variable but kept copies of its value, which an import then showed | Such exports are refused; large and binary files are checked too, and defaults of fields with a secret-looking name are blanked |
 | Medium | The check for exposed secrets missed partly exposed ones and ones with Windows line endings, and a file name could switch part of it off | Every character is compared, line endings are kept, and settings are kept apart from files |
 | Medium | Editing beside a secret, or changing its variable, could expose a copy of it | Such edits are refused |
+| Medium | An archive could unpack far more into memory than it declared | It is read in small pieces, and unusual compression is refused |
 | Medium | A name could match another workflow's bundle ID | Refused as ambiguous |
 | Medium | File edits and restores could overwrite a change made at the same moment | Checked again just before writing |
 | Medium | A malformed workflow could be installed although the tool reported failure | Checked before installing |
@@ -181,7 +182,7 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
   script, because it then comes back hidden or is refused.
   A client that may edit workflows could also write a script that reads the secret.
 - **An exported file still contains secrets written directly into scripts, readmes or
-  files.** The export lists where it recognises one. Once the original workflow is changed or deleted, inspecting or importing the file
+  files.** The export lists where it recognises one. Once the original workflow is changed, deleted or unreadable, inspecting or importing the file
   can show them.
 - **An installed workflow can hide text in the review of another archive**, by marking that
   text as its own secret. The review gives the ID and name of each workflow responsible.

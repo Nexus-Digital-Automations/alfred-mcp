@@ -23,7 +23,7 @@ A rewrite after a security review. See [SECURITY-REVIEW.md](SECURITY-REVIEW.md).
 - `alfred_create_workflow` takes `language` instead of `script_type`, no longer takes
   `category`, and `hotkey_trigger` is now `hotkey_script`
 - `alfred_export_workflow` never replaces a file, leaves out the user's settings and
-  blanks secret variables and configuration defaults
+  blanks secret variables and the defaults of configuration fields with a secret-looking name
 - Needs Python 3.13 or newer
 
 ### Removed
