@@ -185,7 +185,9 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
   files.** The export lists where it recognises one. Once the original workflow is changed,
   deleted or unreadable, inspecting or importing the file can show them.
 - **Export only finds exact copies of a blanked value.** It misses one that was changed, such
-  as a decoded Basic login, part of a private key, or a copy inside a nested zip file.
+  as a decoded Basic login, part of a private key, or a copy inside a nested zip file. From
+  a login in a URL it looks for the password, unless that is only letters, but not the user
+  name.
 - **An installed workflow can hide text in the review of another archive**, by marking that
   text as its own secret. The review gives the ID and name of each workflow responsible.
 - **The import review does not show the contents of extra files** in the archive, only

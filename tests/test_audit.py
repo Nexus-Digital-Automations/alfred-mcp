@@ -381,6 +381,27 @@ def test_export_finds_the_bare_secret_of_a_blanked_default(
         whole.alfred_export_workflow("One")
 
 
+@pytest.mark.parametrize("value", [f"https://me:{FAKE}@example.com", f"Bearer {FAKE}"])
+def test_export_finds_the_bare_secret_of_a_blanked_variable(
+    make: Make, value: str
+) -> None:
+    folder = make(1, "One", variables={"api_token": value})
+    (folder / "main.sh").write_text(f"login {FAKE}")
+    with pytest.raises(ToolError, match=r"main\.sh holds a copy of a private value"):
+        whole.alfred_export_workflow("One")
+
+
+def test_placeholder_password_in_a_url_is_an_ordinary_word(make: Make) -> None:
+    default = "postgres://user:password@localhost/db"
+    field = {"type": "textfield", "variable": "db", "config": {"default": default}}
+    note = "Enter your password when asked"
+    folder = make(1, "One", userconfigurationconfig=[field], readme=note)
+    (folder / "README.txt").write_text(note)
+    done = whole.alfred_export_workflow("One")
+    # An installed workflow must not hide this word in the review of any archive.
+    assert read.alfred_inspect_archive(done["file_path"])["readme"] == note
+
+
 def test_export_finds_secrets_in_file_names_and_binary_settings(make: Make) -> None:
     variables = {"api_token": LITERAL}
     folder = make(1, "One", variables=variables)

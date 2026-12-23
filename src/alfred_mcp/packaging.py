@@ -8,6 +8,7 @@ import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 from . import alfred
 from .bundle import (
@@ -122,30 +123,49 @@ def delete(identifier: str, confirm: bool) -> dict[str, Any]:
 # --- export ------------------------------------------------------------------
 
 
+def _shaped(value: Any) -> set[str]:
+    """The secrets inside a value that can be told by their shape."""
+    redactor = Redactor()
+    redactor.learn(value)
+    found = set(redactor.values)
+    for login in redactor.values:
+        if isinstance(value, str) and f"://{login}@" in value:
+            password = login.partition(":")[2]
+            # Only letters is often a placeholder, such as "password".
+            found |= {
+                text
+                for text in (password, unquote(password))
+                if len(text) >= 6 and not text.isalpha()
+            }
+    return found
+
+
 def _exportable(workflow: Workflow) -> tuple[Plist, list[str], list[str], set[str]]:
     """The property list without private values, and which ones were blanked.
 
-    The last item holds the secrets found by their shape in blanked defaults.
+    The last item holds the secrets found by their shape in what was blanked.
     """
     info = copy.deepcopy(workflow.info)
     redactor = Redactor(workflow)
     blanked = []
+    shaped: set[str] = set()
+    for name, value in [*workflow.variables.items(), *workflow.prefs.items()]:
+        if redactor.is_secret(name):
+            shaped |= _shaped(value)
     for name, value in info.get("variables", {}).items():
         if value and redactor.is_secret(name):
             info["variables"][name] = ""
             blanked.append(name)
     defaults = []
-    shaped: set[str] = set()
     for item in info.get("userconfigurationconfig", []):
         name = str(item.get("variable", ""))
         default = item.get("config", {}).get("default")
         # Being marked "Don't Export" protects the user's value, not this default.
         # The choices of a menu are part of the workflow, so its default is no secret.
         named = secret_name(name) and item.get("type") != "popupbutton"
-        shape = Redactor()
-        shape.learn(default)
-        shaped |= set(shape.values)
-        if shape.values or (named and redactor.named(name, default) == HIDDEN):
+        inside = _shaped(default)
+        shaped |= inside
+        if inside or (named and redactor.named(name, default) == HIDDEN):
             item["config"]["default"] = ""
             defaults.append(name)
     return info, sorted(blanked), sorted(defaults), shaped
@@ -206,7 +226,8 @@ def _copy_left(
     """Where a private value is left that the check of ordinary text cannot see.
 
     That check knows the values of secret variables, but not the secrets found by
-    their shape in a default. Those must be gone from the settings and every file.
+    their shape inside a blanked value. Those must be gone from the settings and
+    every file.
     """
     everywhere = [value.encode() for value in shaped]
     values = shaped.union(Redactor(workflow).values)
