@@ -132,12 +132,6 @@ class Redactor:
             self.tree(content)
         self._remember({*self.values, *self._seen})
 
-    def hides(self, content: Any) -> bool:
-        """Whether showing this content would hide something."""
-        self._seen.clear()
-        self.tree(content)
-        return bool(self._seen)
-
     def named(self, name: str, value: Any) -> Any:
         """A variable's value, hidden if its name says it is a secret."""
         if isinstance(value, bool) or value in ("", None):

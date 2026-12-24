@@ -1,6 +1,6 @@
 # Alfred 5 workflows MCP
 
-Lets Claude Code list, read, build, edit, trigger and export
+Lets Claude Code list, read, build, edit, trigger and import
 [Alfred 5](https://www.alfredapp.com) workflows on a Mac.
 
 This is a security-focused rewrite of
@@ -63,7 +63,6 @@ workflows. The newest 20 snapshots of each workflow are kept in
 | **Whole workflows** | |
 | `alfred_duplicate_workflow` | Copy, disabled and without hotkeys |
 | `alfred_import_workflow` | Install a file, disabled; needs `confirm` |
-| `alfred_export_workflow` | Save as a file, with secret variables and defaults blanked. Lists other places that seem to hold a secret |
 | `alfred_delete_workflow` | Move to the Trash; needs `confirm` |
 | `alfred_restore_snapshot` | Undo |
 | **Alfred** | |
@@ -79,6 +78,8 @@ workflows. The newest 20 snapshots of each workflow are kept in
   `--env ALFRED_MCP_ALLOW_CLOUD_STORAGE=1` when you register the server.
 - **Close the workflow in Alfred Preferences** before asking for edits, so that its editor
   does not save an older version over them.
+- **To share a workflow**, export it in Alfred. This server has no export, because it could
+  not promise to find every secret in the file. Check scripts and files for secrets first.
 - **Hotkeys and snippets** are best recorded in Alfred itself.
 - **Logs** are JSON lines on standard error. They never contain arguments or workflow
   content.

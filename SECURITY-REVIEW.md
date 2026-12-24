@@ -57,10 +57,9 @@ The exported file contained variables marked "Don't Export", the user's settings
 (`prefs.plist`), and the contents of files that links pointed to outside the workflow. The
 workflow name could steer the output path, and an existing file was replaced.
 
-**Fix:** `prefs.plist` and links are left out, and "Don't Export" or secret-looking variables
-are blanked. File names are cleaned, files are never replaced, and only existing local
-folders in the home folder are allowed. The result lists places that may still hold a
-secret, such as one written into a script.
+**Fix:** the export tool is removed. An early version of this fork blanked secret variables
+and searched the rest for copies, but reviews kept finding forms it missed. Workflows can
+still be exported in Alfred.
 
 ### 4. Partial name matches
 
@@ -144,17 +143,17 @@ unreadable workflows were left out of the list.
 Separate AI review agents audited the new code on 2026-12-23 and tried to
 break it. File names, IDs, archives and `osascript` arguments held up. It found the
 problems below. Each was reproduced with a test that failed, then fixed; the tests are in
-`tests/test_audit.py`.
+`tests/test_audit.py`, except those for export, which went when it was removed.
 
 | Severity | Problem | Fix |
 |---|---|---|
 | High | A duplicate-keyword warning showed secret variables | Secret variables are not filled in, and all messages are redacted |
 | Medium | Editing the name beside a secret revealed it, and `old_text` confirmed guesses | Text hidden in either version is hidden in both; `old_text` cannot touch a secret |
-| Medium | Unquoted secrets were missed, and exports included `.env` files | More patterns; `.env` files are left out and all text is checked |
+| Medium | Unquoted secrets were missed, and exports included `.env` files | More patterns; export was later removed |
 | Medium | The import review cut scripts without saying so and left out other nodes | Every node is shown and cuts are marked |
 | Medium | An archive could mark its own code as secret, so the review hid it | The archive has no say in what is hidden, and its variables and connections are shown |
 | High | Exporting a workflow and inspecting the file showed secrets in its scripts | Values that are secret in an installed workflow are hidden in the review |
-| Medium | Export blanked a secret variable but kept copies of its value, which an import then showed | Such exports are refused; large and binary files are checked too, and configuration defaults with a secret-looking name or value are blanked (a menu's default only if its value looks secret) |
+| Medium | Export blanked a secret variable but kept copies of its value, which an import then showed | Such exports were refused at first. Later checks kept finding other forms, so export was removed |
 | Medium | The check for exposed secrets missed partly exposed ones and ones with Windows line endings, and a file name could switch part of it off | Every character is compared, line endings are kept, and settings are kept apart from files |
 | Medium | Editing beside a secret, or changing its variable, could expose a copy of it | Such edits are refused |
 | Medium | An archive could unpack far more into memory than it declared | It is read in small pieces, and unusual compression is refused |
@@ -181,13 +180,11 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
   A client that already guesses a whole secret can confirm the guess by writing it into a
   script, because it then comes back hidden or is refused.
   A client that may edit workflows could also write a script that reads the secret.
-- **An exported file still contains secrets written directly into scripts, readmes or
-  files.** The export lists where it recognises one. Once the original workflow is changed,
-  deleted or unreadable, inspecting or importing the file can show them.
-- **Export only finds exact copies of a blanked value.** It misses one that was changed, such
-  as a decoded Basic login, part of a private key, or a copy inside a nested zip file. From
-  a login in a URL it looks for the password, unless that is only letters or shorter than
-  six characters, but not the user name.
+- **The review of an archive hides only secrets it can recognise**: values with a telling
+  name or shape, and those of workflows that are installed now. Once a workflow is changed,
+  deleted or unreadable, the review of an older copy can show its other secrets.
+- **Files exported in Alfred are not checked by this server.** Look for secrets in scripts,
+  readmes and files before sharing one.
 - **The review of an archive hides a URL login of an installed workflow only as a whole.** The
   password on its own stays readable, because hiding placeholders such as "password" would
   hide ordinary words.

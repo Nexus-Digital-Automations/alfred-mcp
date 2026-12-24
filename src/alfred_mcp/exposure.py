@@ -59,19 +59,7 @@ class _Recorder(Redactor):
 def refuse_exposure(
     before: Workflow, after: Workflow, new_files: dict[str, str] | None = None
 ) -> None:
-    """Fail if a value that is hidden now could be read after the edit."""
-    place = exposed_place(before, after, new_files)
-    if place:
-        raise AlfredError(
-            f"Not changed: a hidden value would become readable in {place}. "
-            "Make this change in Alfred or a text editor instead."
-        )
-
-
-def exposed_place(
-    before: Workflow, after: Workflow, new_files: dict[str, str] | None = None
-) -> str | None:
-    """Where a value that is hidden now could be read, even partly, afterwards.
+    """Fail if a value that is hidden now could be read, even partly, after the edit.
 
     That happens when the text beside it changes, or when a secret variable changes
     while a copy of its old value stays behind in a script or file.
@@ -91,8 +79,11 @@ def exposed_place(
         readable = everything_before.visible(value)
         for place, view in shown_after.items():
             if view.visible(value) - readable:
-                return place or "the workflow's settings"
-    return None
+                raise AlfredError(
+                    "Not changed: a hidden value would become readable in "
+                    f"{place or "the workflow's settings"}. "
+                    "Make this change in Alfred or a text editor instead."
+                )
 
 
 def _same_rules(before: Workflow, after: Workflow) -> bool:

@@ -318,38 +318,6 @@ def test_placeholder_cannot_overwrite_the_secret(make: Make) -> None:
     assert tree_digest(folder) == before
 
 
-def test_export_leaves_out_secrets_and_linked_files(make: Make, home: Path) -> None:
-    folder = secretive(make)
-    # A copy of a variable's value would make the export refuse; see test_audit.py.
-    (folder / "main.py").write_text(f"password = {WRITTEN!r}\n")
-    (home / "private.txt").write_text("private")
-    (folder / "link.txt").symlink_to(home / "private.txt")
-    done = whole.alfred_export_workflow("One")
-    with zipfile.ZipFile(done["file_path"]) as archive:
-        assert sorted(archive.namelist()) == ["info.plist", "main.py"]
-        info = plistlib.loads(archive.read("info.plist"))
-    assert info["variables"] == {"api_key": "", "listed": "", "city": "Oslo"}
-    assert done["variables_blanked"] == ["api_key", "listed"]
-    assert done["links_left_out"] == ["link.txt"]
-    assert done["check_for_secrets_before_sharing"] == ["main.py"]
-
-
-def test_export_stays_put_and_never_replaces(make: Make, home: Path) -> None:
-    make(1, "../../evil/name")
-    done = whole.alfred_export_workflow("../../evil/name")
-    path = Path(done["file_path"])
-    assert path.parent == (home / "Downloads").resolve()
-    content = path.read_bytes()
-    with pytest.raises(ToolError, match="already exists"):
-        whole.alfred_export_workflow("../../evil/name")
-    assert path.read_bytes() == content
-    cloud = home / "Library/CloudStorage/Drive"
-    cloud.mkdir(parents=True)
-    for folder in ("/tmp", str(cloud), str(home / "missing"), str(workflows_dir())):
-        with pytest.raises(ToolError):
-            whole.alfred_export_workflow("../../evil/name", folder)
-
-
 # --- importing ---------------------------------------------------------------
 
 

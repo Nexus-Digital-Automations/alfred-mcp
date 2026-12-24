@@ -244,7 +244,7 @@ def test_tools_work_over_the_protocol(make: Make) -> None:
     async def talk() -> None:
         async with Client(mcp) as client:
             tools = (await client.list_tools()).tools
-            assert len(tools) == 31
+            assert len(tools) == 30
             assert all(t.description and t.annotations for t in tools)
             good = await client.call_tool("alfred_list_workflows", {})
             assert not good.is_error

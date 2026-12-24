@@ -224,8 +224,8 @@ def alfred_set_variable(
         identifier: Workflow ID, bundle ID or exact name.
         name: Variable name.
         value: New value.
-        export: False keeps the value out of exported files. New variables that look
-            like secrets are kept out by default.
+        export: False marks it "Don't Export", for when the user shares the workflow
+            from Alfred. New variables that look like secrets are marked by default.
         dry_run: Show the diff without saving.
     """
 

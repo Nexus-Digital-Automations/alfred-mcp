@@ -164,24 +164,6 @@ def alfred_import_workflow(
     return archives.import_file(file_path, bundleid, enable, confirm)
 
 
-@tool(WRITE)
-def alfred_export_workflow(
-    identifier: str, output_dir: str | None = None
-) -> dict[str, Any]:
-    """Save a workflow as an .alfredworkflow file. Never replaces a file.
-
-    The user's settings are left out. Secret variables, and configuration defaults
-    with a secret-looking name (except in menus) or value, are blanked. Refused if a
-    script or file holds a readable copy of one. Check
-    check_for_secrets_before_sharing in the result before giving the file to anyone.
-
-    Args:
-        identifier: Workflow ID, bundle ID or exact name.
-        output_dir: An existing folder in the home folder. Downloads by default.
-    """
-    return packaging.export(identifier, output_dir)
-
-
 @tool(DESTROY)
 def alfred_delete_workflow(identifier: str, confirm: bool = False) -> dict[str, Any]:
     """Move a workflow to the Trash. Without confirm=true, only shows which one."""
