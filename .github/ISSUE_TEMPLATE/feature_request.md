@@ -10,7 +10,7 @@ assignees: ''
 A clear and concise description of what the problem is. Ex. I always struggle when trying to...
 
 **Describe the solution you'd like**
-A clear and concise description of what you want to happen. (e.g. A new FastMCP tool `trigger_workflow_object` or workflow export capability).
+A clear and concise description of what you want to happen. (e.g. A new tool, or a new option for an existing one).
 
 **Describe alternatives you've considered**
 A clear and concise description of any alternative solutions or features you've considered.

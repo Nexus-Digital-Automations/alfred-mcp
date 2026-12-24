@@ -220,6 +220,22 @@ def test_review_names_the_workflow_that_hides_something(
     ]
 
 
+def test_secret_configuration_default_is_hidden_everywhere(
+    make: Make, tmp_path: Path
+) -> None:
+    config = {"default": LITERAL}
+    field = {"type": "textfield", "variable": "api_token", "config": config}
+    folder = make(1, "One", userconfigurationconfig=[field])
+    (folder / "a.txt").write_text(f"login {LITERAL}")
+    file = archive(tmp_path / "a.alfredworkflow", {"readme": f"use {LITERAL}"})
+    for shown in (
+        read.alfred_get_variables("One"),
+        read.alfred_read_file("One", "a.txt"),
+        read.alfred_inspect_archive(file),
+    ):
+        assert LITERAL not in json.dumps(shown)
+
+
 def test_placeholder_password_in_a_url_is_an_ordinary_word(
     make: Make, tmp_path: Path
 ) -> None:

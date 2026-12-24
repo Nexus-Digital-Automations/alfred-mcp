@@ -180,9 +180,10 @@ problems below. Each was reproduced with a test that failed, then fixed; the tes
   A client that already guesses a whole secret can confirm the guess by writing it into a
   script, because it then comes back hidden or is refused.
   A client that may edit workflows could also write a script that reads the secret.
-- **The review of an archive hides only secrets it can recognise**: values with a telling
-  name or shape, and those of workflows that are installed now. Once a workflow is changed,
-  deleted or unreadable, the review of an older copy can show its other secrets.
+- **The review of an archive hides only values that are secret in a workflow installed
+  now.** Everything else is shown, even a value that looks like a key, so that an archive
+  cannot hide its own code. Once a workflow is changed, deleted or unreadable, the review
+  of an older copy can show its secrets.
 - **Files exported in Alfred are not checked by this server.** Look for secrets in scripts,
   readmes and files before sharing one.
 - **The review of an archive hides a URL login of an installed workflow only as a whole.** The
